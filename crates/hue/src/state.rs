@@ -8,8 +8,8 @@ use serde_json::Value;
 
 use crate::events::{Event, EventKind};
 use crate::model::{
-    BehaviorInstance, BehaviorScript, Device, Group, GroupedLight, Light, Scene,
-    ZigbeeConnectivity, ZigbeeDeviceDiscovery,
+    BehaviorInstance, BehaviorScript, Device, DevicePower, DeviceSoftwareUpdate, Group,
+    GroupedLight, Light, Scene, SmartScene, ZigbeeConnectivity, ZigbeeDeviceDiscovery,
 };
 
 /// Every resource of a bridge, by id.
@@ -122,6 +122,24 @@ impl State {
     pub fn scenes(&self) -> Vec<Scene> {
         self.all("scene")
     }
+    pub fn smart_scenes(&self) -> Vec<SmartScene> {
+        self.all("smart_scene")
+    }
+
+    /// The firmware state of a device, when the bridge reports it.
+    pub fn software_update_of(&self, device_id: &str) -> Option<DeviceSoftwareUpdate> {
+        self.all::<DeviceSoftwareUpdate>("device_software_update")
+            .into_iter()
+            .find(|u| u.owner.rid == device_id)
+    }
+
+    /// The battery of a device, when it has one.
+    pub fn power_of(&self, device_id: &str) -> Option<DevicePower> {
+        self.all::<DevicePower>("device_power")
+            .into_iter()
+            .find(|p| p.owner.rid == device_id)
+    }
+
     pub fn behavior_scripts(&self) -> Vec<BehaviorScript> {
         self.all("behavior_script")
     }

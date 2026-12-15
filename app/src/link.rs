@@ -12,6 +12,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use discovery::Found;
+use hue::color;
 use hue::tls::{fingerprint_text, parse_fingerprint};
 use hue::{Bridge, Commander, Error, Event, Identity, LightUpdate, Roots, State, Trust};
 use serde_json::{Value, json};
@@ -65,6 +66,41 @@ pub enum Cmd {
     MoveLight { light: String, to: String },
     /// Take a light out of a zone.
     LeaveZone { zone: String, light: String },
+
+    /// Show a scene; `dynamic` lets its lights drift through its palette.
+    Recall { scene: String, dynamic: bool },
+    /// Start a time-based scene.
+    RecallSmart(String),
+    /// A new scene of a room or zone, from how its lights are now.
+    Capture { group: String, name: String },
+    /// A scene takes again how the lights of its room or zone are now.
+    Recapture(String),
+    /// One light's setting in a scene.
+    SceneLight {
+        scene: String,
+        light: String,
+        on: bool,
+        brightness: f64,
+    },
+    /// How fast a dynamic scene drifts (0 to 1).
+    SceneSpeed(String, f64),
+    /// A dynamic scene's brightness (0 to 100).
+    SceneBrightness(String, f64),
+    /// A dynamic scene's palette becomes the colours its lights show now.
+    PaletteFromLights(String),
+    /// A colour taken out of a dynamic scene's palette.
+    PaletteRemove(String, usize),
+    /// A copy of a scene, under this name.
+    Duplicate { scene: String, name: String },
+
+    /// Search for new devices: all of them (""), or those with the serial numbers typed.
+    SearchDevices(String),
+    /// Make a device blink.
+    Identify(String),
+    /// Put a device in a room.
+    DeviceRoom { device: String, room: String },
+    /// A new device has been seen to: no longer shown as new.
+    Settled(String),
 }
 
 /// A short message after a command that did not go through.
@@ -78,6 +114,8 @@ pub enum Notice {
     NoAnswer,
     /// No bridge is connected.
     NotConnected,
+    /// A serial number typed is not one.
+    BadSerial,
 }
 
 /// The connection with the active bridge.
@@ -342,6 +380,9 @@ struct Link {
     notice_since: Option<Instant>,
     /// The view last shown, to show only changes.
     shown: Option<View>,
+    /// The devices known when the last search started, and those that joined since.
+    known_devices: Option<Vec<String>>,
+    new_devices: Vec<String>,
 }
 
 impl Link {
@@ -368,6 +409,8 @@ impl Link {
             intents: Intents::default(),
             notice_since: None,
             shown: None,
+            known_devices: None,
+            new_devices: Vec::new(),
         }
     }
 
@@ -411,8 +454,16 @@ impl Link {
         match &self.state {
             Some(state) => {
                 self.intents.settle(state, Instant::now());
+                // Devices that joined since the search started are new.
+                if let Some(known) = &self.known_devices {
+                    for d in state.devices() {
+                        if !known.contains(&d.id) && !self.new_devices.contains(&d.id) {
+                            self.new_devices.push(d.id);
+                        }
+                    }
+                }
                 let shown = self.intents.overlay(state);
-                self.view.home = home::build(&shown, &self.intents);
+                self.view.home = home::build(&shown, &self.intents, &self.new_devices);
                 self.view.lights = state.lights().len();
                 self.view.rooms = state.rooms().len();
             }
@@ -556,7 +607,299 @@ impl Link {
             Cmd::Delete(id) => self.delete(id),
             Cmd::MoveLight { light, to } => self.move_light(light, to),
             Cmd::LeaveZone { zone, light } => self.leave_zone(zone, light),
+            Cmd::Recall { scene, dynamic } => self.recall(scene, dynamic),
+            Cmd::RecallSmart(id) => {
+                if self.bridge.is_some() {
+                    let target: Target = ("smart_scene".into(), id);
+                    self.intents
+                        .add(target.clone(), &json!({"state": "active"}), Instant::now());
+                    self.once(target, json!({"recall": {"action": "activate"}}));
+                }
+            }
+            Cmd::Capture { group, name } => self.capture(group, name),
+            Cmd::Recapture(scene) => self.recapture(scene),
+            Cmd::SceneLight {
+                scene,
+                light,
+                on,
+                brightness,
+            } => self.scene_light(scene, light, on, brightness),
+            Cmd::SceneSpeed(scene, speed) => {
+                self.request(vec![(
+                    ("scene".into(), scene),
+                    json!({"speed": speed.clamp(0.0, 1.0)}),
+                )]);
+            }
+            Cmd::SceneBrightness(scene, b) => self.palette(scene, |p| {
+                p["dimming"] = json!([{"brightness": b.clamp(1.0, 100.0)}]);
+                if let Some(colours) = p["color"].as_array_mut() {
+                    for c in colours {
+                        c["dimming"] = json!({"brightness": b.clamp(1.0, 100.0)});
+                    }
+                }
+            }),
+            Cmd::PaletteFromLights(scene) => self.palette_from_lights(scene),
+            Cmd::PaletteRemove(scene, i) => self.palette(scene, |p| {
+                if let Some(colours) = p["color"].as_array_mut()
+                    && i < colours.len()
+                    && colours.len() > 1
+                {
+                    colours.remove(i);
+                }
+            }),
+            Cmd::Duplicate { scene, name } => self.duplicate(scene, name),
+            Cmd::SearchDevices(serials) => self.search_devices(serials),
+            Cmd::Identify(device) => {
+                self.once(
+                    ("device".into(), device),
+                    json!({"identify": {"action": "identify"}}),
+                );
+            }
+            Cmd::DeviceRoom { device, room } => self.move_device(device, room),
+            Cmd::Settled(device) => {
+                self.new_devices.retain(|d| *d != device);
+                if let Some(known) = &mut self.known_devices {
+                    known.push(device);
+                }
+            }
         }
+    }
+
+    /// A command shown by the bridge's own events only (a scene recalled, a lamp
+    /// blinking): sent once, a notice if it fails.
+    fn once(&mut self, target: Target, body: Value) {
+        let Some(bridge) = self.connected() else {
+            return;
+        };
+        let (era, tx) = (self.conn_era, self.tx.clone());
+        tokio::spawn(async move {
+            if let Err(e) = bridge.put(&target.0, &target.1, &body).await {
+                let _ = tx.send(Msg::Failed(era, target, e));
+            }
+        });
+    }
+
+    /// Shows a scene: marked shown at once, and the others of its room or zone no
+    /// longer, until the bridge says so.
+    fn recall(&mut self, scene: String, dynamic: bool) {
+        let Some(group) = self.scene_json(&scene).and_then(|s| {
+            s.pointer("/group/rid")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        }) else {
+            return;
+        };
+        if self.bridge.is_none() {
+            self.notify(Notice::NotConnected, String::new());
+            return;
+        }
+        let (status, action) = if dynamic {
+            ("dynamic_palette", "dynamic_palette")
+        } else {
+            ("static", "active")
+        };
+        let now = Instant::now();
+        for other in &self.view.home.scenes {
+            if other.group == group && other.id != scene && other.active && !other.smart {
+                self.intents.add(
+                    ("scene".into(), other.id.clone()),
+                    &json!({"status": {"active": "inactive"}}),
+                    now,
+                );
+            }
+        }
+        let target: Target = ("scene".into(), scene);
+        self.intents
+            .add(target.clone(), &json!({"status": {"active": status}}), now);
+        self.once(target, json!({"recall": {"action": action}}));
+    }
+
+    /// The state as shown, with the changes waiting.
+    fn shown(&self) -> Option<State> {
+        Some(self.intents.overlay(self.state.as_ref()?))
+    }
+
+    /// How the lights of a room or zone are now, as a scene's actions.
+    fn actions_of(&self, group: &str) -> Vec<Value> {
+        self.view
+            .home
+            .group(group)
+            .map(|g| {
+                g.lights
+                    .iter()
+                    .filter(|l| l.reachable)
+                    .map(|l| {
+                        json!({"target": {"rid": l.id, "rtype": "light"},
+                               "action": home::capture(l)})
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    fn capture(&mut self, group: String, name: String) {
+        let Some(name) = clean_name(&name) else {
+            return;
+        };
+        let Some(rtype) = self.rtype_of(&group) else {
+            return;
+        };
+        let actions = self.actions_of(&group);
+        let body = json!({"metadata": {"name": name}, "group": {"rid": group, "rtype": rtype},
+                          "actions": actions});
+        self.post("scene", body);
+    }
+
+    fn post(&mut self, rtype: &'static str, body: Value) {
+        let Some(bridge) = self.connected() else {
+            return;
+        };
+        let (era, tx) = (self.conn_era, self.tx.clone());
+        tokio::spawn(async move {
+            if let Err(e) = bridge.post(rtype, &body).await {
+                let _ = tx.send(Msg::Failed(era, (rtype.into(), String::new()), e));
+            }
+        });
+    }
+
+    fn scene_json(&self, scene: &str) -> Option<Value> {
+        let s = self.shown()?;
+        let v = s.get(scene)?.clone();
+        (v["type"] == "scene").then_some(v)
+    }
+
+    fn recapture(&mut self, scene: String) {
+        let Some(group) = self.scene_json(&scene).and_then(|s| {
+            s.pointer("/group/rid")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        }) else {
+            return;
+        };
+        let actions = self.actions_of(&group);
+        self.request(vec![(("scene".into(), scene), json!({"actions": actions}))]);
+    }
+
+    fn scene_light(&mut self, scene: String, light: String, on: bool, brightness: f64) {
+        let Some(s) = self.scene_json(&scene) else {
+            return;
+        };
+        let mut actions = s["actions"].as_array().cloned().unwrap_or_default();
+        let Some(a) = actions
+            .iter_mut()
+            .find(|a| a.pointer("/target/rid") == Some(&json!(light)))
+        else {
+            return;
+        };
+        a["action"]["on"] = json!({"on": on});
+        if a["action"].get("dimming").is_some() || on {
+            a["action"]["dimming"] = json!({"brightness": brightness.clamp(1.0, 100.0)});
+        }
+        self.request(vec![(("scene".into(), scene), json!({"actions": actions}))]);
+    }
+
+    /// Changes a dynamic scene's palette.
+    fn palette(&mut self, scene: String, change: impl FnOnce(&mut Value)) {
+        let Some(s) = self.scene_json(&scene) else {
+            return;
+        };
+        let mut palette = s.get("palette").cloned().unwrap_or_else(
+            || json!({"color": [], "dimming": [], "color_temperature": [], "effects": []}),
+        );
+        change(&mut palette);
+        self.request(vec![(("scene".into(), scene), json!({"palette": palette}))]);
+    }
+
+    /// A palette from the colours the scene gives its lights that are on; failing
+    /// that, from the colours of its room's lights that are on now.
+    fn palette_from_lights(&mut self, scene: String) {
+        let Some(view) = self.view.home.scene(&scene) else {
+            return;
+        };
+        let mut rgbs: Vec<color::Rgb> =
+            view.lights.iter().filter(|l| l.on).map(|l| l.rgb).collect();
+        if rgbs.is_empty() {
+            rgbs = self
+                .view
+                .home
+                .group(&view.group)
+                .map(|g| {
+                    g.lights
+                        .iter()
+                        .filter(|l| l.on && l.reachable)
+                        .map(|l| l.rgb)
+                        .collect()
+                })
+                .unwrap_or_default();
+        }
+        let mut points: Vec<(f64, f64)> = Vec::new();
+        for rgb in rgbs {
+            let (xy, _) = color::rgb_to_xy(rgb);
+            let p = ((xy.x * 1e4).round() / 1e4, (xy.y * 1e4).round() / 1e4);
+            if !points.contains(&p) {
+                points.push(p);
+            }
+        }
+        let colours: Vec<Value> = points
+            .into_iter()
+            .take(9)
+            .map(|(x, y)| json!({"color": {"xy": {"x": x, "y": y}}, "dimming": {"brightness": 100.0}}))
+            .collect();
+        if colours.is_empty() {
+            return;
+        }
+        self.palette(scene, move |p| {
+            let b = p
+                .pointer("/dimming/0/brightness")
+                .and_then(Value::as_f64)
+                .unwrap_or(100.0);
+            let mut colours = colours;
+            for c in &mut colours {
+                c["dimming"] = json!({"brightness": b});
+            }
+            p["color"] = json!(colours);
+            if p["dimming"].as_array().is_none_or(|d| d.is_empty()) {
+                p["dimming"] = json!([{"brightness": b}]);
+            }
+        });
+    }
+
+    fn duplicate(&mut self, scene: String, name: String) {
+        let (Some(s), Some(name)) = (self.scene_json(&scene), clean_name(&name)) else {
+            return;
+        };
+        let mut body = json!({"metadata": {"name": name}, "group": s["group"],
+                              "actions": s["actions"]});
+        for k in ["palette", "speed"] {
+            if let Some(v) = s.get(k) {
+                body[k] = v.clone();
+            }
+        }
+        self.post("scene", body);
+    }
+
+    fn search_devices(&mut self, typed: String) {
+        let Some(serials) = serials(&typed) else {
+            self.notify(Notice::BadSerial, String::new());
+            return;
+        };
+        let Some(bridge) = self.connected() else {
+            return;
+        };
+        self.known_devices = self
+            .state
+            .as_ref()
+            .map(|s| s.devices().into_iter().map(|d| d.id).collect());
+        let (era, tx) = (self.conn_era, self.tx.clone());
+        tokio::spawn(async move {
+            if let Err(e) = bridge.search_devices(&serials).await {
+                let _ = tx.send(Msg::Failed(
+                    era,
+                    ("zigbee_device_discovery".into(), String::new()),
+                    e,
+                ));
+            }
+        });
     }
 
     // --- The lights, rooms and zones ---------------------------------------------
@@ -623,9 +966,16 @@ impl Link {
         });
     }
 
+    /// The type of a room or zone.
     fn rtype_of(&self, id: &str) -> Option<String> {
         let t = self.state.as_ref()?.type_of(id)?;
         matches!(t, "room" | "zone").then(|| t.to_owned())
+    }
+
+    /// The type of what can be renamed or deleted: a room, zone, scene or device.
+    fn named_type_of(&self, id: &str) -> Option<String> {
+        let t = self.state.as_ref()?.type_of(id)?;
+        matches!(t, "room" | "zone" | "scene" | "device").then(|| t.to_owned())
     }
 
     fn create(&mut self, zone: bool, name: String) {
@@ -646,14 +996,14 @@ impl Link {
     }
 
     fn rename(&mut self, id: String, name: String) {
-        let (Some(name), Some(rtype)) = (clean_name(&name), self.rtype_of(&id)) else {
+        let (Some(name), Some(rtype)) = (clean_name(&name), self.named_type_of(&id)) else {
             return;
         };
         self.request(vec![((rtype, id), json!({"metadata": {"name": name}}))]);
     }
 
     fn delete(&mut self, id: String) {
-        let Some(rtype) = self.rtype_of(&id) else {
+        let Some(rtype) = self.named_type_of(&id) else {
             return;
         };
         let Some(bridge) = self.connected() else {
@@ -689,6 +1039,10 @@ impl Link {
         else {
             return;
         };
+        if rtype == "room" {
+            self.move_device(device, to);
+            return;
+        }
         let Some(mut into) = self.children(&to) else {
             return;
         };
@@ -722,6 +1076,34 @@ impl Link {
             into.push(json!({"rid": light, "rtype": "light"}));
         }
         steps.push(((rtype, to), json!({"children": into})));
+        self.request(steps);
+    }
+
+    /// Puts a device in a room: out of the one it is in, then into the new one.
+    fn move_device(&mut self, device: String, to: String) {
+        if self.rtype_of(&to).as_deref() != Some("room") {
+            return;
+        }
+        let (Some(state), Some(mut into)) = (self.shown(), self.children(&to)) else {
+            return;
+        };
+        let from = state
+            .rooms()
+            .into_iter()
+            .find(|r| r.children.iter().any(|c| c.rid == device))
+            .map(|r| r.id);
+        if from.as_deref() == Some(to.as_str()) {
+            return;
+        }
+        let mut steps = Vec::new();
+        if let Some(from) = from
+            && let Some(mut out) = self.children(&from)
+        {
+            out.retain(|c| c["rid"] != device.as_str());
+            steps.push((("room".into(), from), json!({"children": out})));
+        }
+        into.push(json!({"rid": device, "rtype": "device"}));
+        steps.push((("room".into(), to), json!({"children": into})));
         self.request(steps);
     }
 
@@ -1018,6 +1400,21 @@ impl Link {
 pub fn clean_name(name: &str) -> Option<String> {
     let name: String = name.trim().chars().take(NAME_MAX).collect();
     (!name.is_empty()).then_some(name)
+}
+
+/// The serial numbers typed: 6 hexadecimal characters each, separated by spaces or
+/// commas, 10 at most. None when one of them is not a serial number.
+pub fn serials(typed: &str) -> Option<Vec<String>> {
+    let codes: Vec<String> = typed
+        .split(|c: char| c.is_whitespace() || c == ',' || c == ';')
+        .filter(|s| !s.is_empty())
+        .map(str::to_ascii_uppercase)
+        .collect();
+    let valid = codes.len() <= 10
+        && codes
+            .iter()
+            .all(|c| c.len() == 6 && c.chars().all(|ch| ch.is_ascii_hexdigit()));
+    valid.then_some(codes)
 }
 
 /// Where a connection reports.

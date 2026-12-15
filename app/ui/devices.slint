@@ -1,0 +1,469 @@
+// The devices of the active bridge: lamps, switches and sensors, the search for new
+// ones, and the panel of one device.
+
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+import { Bevel, Button, Groove, Icon, IconButton, Led } from "widgets.slint";
+import { Caption, DeviceItem, Home, NameDialog, Panel, Pending, Well } from "home.slint";
+
+export global Devices {
+    public pure function icon(kind: int) -> string {
+        kind == 0 ? Icons.devices : kind == 1 ? Icons.switch : kind == 2 ? Icons.sensor : Icons.plug
+    }
+    public pure function update-text(update: int) -> string {
+        update == 1 ? @tr("À jour")
+        : update == 2 ? @tr("Une mise à jour attend : le bridge l'installe de lui-même")
+        : update == 3 ? @tr("Mise à jour en cours")
+        : @tr("Le bridge ne le dit pas")
+    }
+}
+
+// A device's symbol, sunk into the panel.
+component KindWell inherits Well {
+    in property <int> kind;
+    in property <bool> lit;
+    width: 38px;
+    height: 38px;
+    Icon {
+        icon: Devices.icon(root.kind);
+        size: 20px;
+        color: root.lit ? Theme.accent : Theme.text-dim;
+    }
+}
+
+// One device in the list; a click opens it.
+component DeviceRow inherits Panel {
+    in property <DeviceItem> device;
+    height: 62px;
+    border-radius: Theme.radius-small + 2px;
+    drop-shadow-blur: 6px;
+    drop-shadow-offset-y: 2px;
+    border-color: root.device.new ? Theme.accent.darker(0.3) : Theme.edge;
+    accessible-role: button;
+    accessible-label: root.device.name;
+    accessible-action-default => { root.open(); }
+    function open() {
+        Home.open-device = root.device.id;
+        Home.opened();
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.open(); }
+    }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 14px;
+        spacing: 12px;
+        KindWell {
+            y: (parent.height - self.height) / 2;
+            kind: root.device.kind;
+            lit: root.device.new;
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 3px;
+            HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    horizontal-stretch: 1;
+                    text: root.device.name;
+                    font-size: 14px;
+                    font-weight: 600;
+                    color: Theme.text;
+                    overflow: elide;
+                }
+                Pending {
+                    y: (parent.height - self.height) / 2;
+                    waiting: root.device.pending;
+                }
+            }
+            Text {
+                text: root.device.room-name == ""
+                    ? @tr("{} · sans pièce", root.device.product)
+                    : @tr("{} · {}", root.device.product, root.device.room-name);
+                font-size: 12.5px;
+                color: Theme.text-dim;
+                overflow: elide;
+            }
+        }
+        if root.device.new: Rectangle {
+            y: (parent.height - self.height) / 2;
+            width: new-text.preferred-width + 18px;
+            height: 22px;
+            border-radius: 11px;
+            background: Theme.accent-soft;
+            border-width: 1px;
+            border-color: Theme.accent.darker(0.3);
+            new-text := Text {
+                text: @tr("NOUVEAU");
+                font-size: 10.5px;
+                font-weight: 700;
+                letter-spacing: 0.6px;
+                color: Theme.accent;
+            }
+        }
+        if root.device.update == 2: Text {
+            text: @tr("Mise à jour");
+            font-size: 12.5px;
+            color: Theme.accent;
+            vertical-alignment: center;
+        }
+        if root.device.battery >= 0: Text {
+            width: 52px;
+            text: @tr("{} %", root.device.battery);
+            font-size: 12.5px;
+            color: root.device.battery < 15 ? Theme.error : Theme.text-dim;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+        HorizontalLayout {
+            width: 110px;
+            spacing: 8px;
+            Led {
+                y: (parent.height - self.height) / 2;
+                on: true;
+                lit: root.device.reachable ? Theme.ok : Theme.error;
+            }
+            Text {
+                text: root.device.reachable ? @tr("Joignable") : @tr("Injoignable");
+                font-size: 12.5px;
+                color: root.device.reachable ? Theme.text-dim : Theme.error;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+        Icon {
+            y: (parent.height - self.height) / 2;
+            icon: Icons.forward;
+            size: 16px;
+            color: touch.has-hover ? Theme.accent : Theme.text-off;
+        }
+    }
+}
+
+// Every device of the bridge, and the search for new ones.
+export component DevicesPage inherits Rectangle {
+    property <bool> serials;
+
+    Flickable {
+        // The page scrolls inside the window: it never sets the window's size.
+        min-width: 0px;
+        min-height: 0px;
+        preferred-width: 0px;
+        preferred-height: 0px;
+        max-width: 100000px;
+        max-height: 100000px;
+        interactive: false;
+        mouse-drag-pan-enabled: false;
+        content-width: self.width;
+        content-height: max(self.height, list.preferred-height);
+        list := VerticalLayout {
+            x: 0px;
+            y: 0px;
+            width: root.width;
+            padding-left: 32px;
+            padding-right: 32px;
+            padding-bottom: 32px;
+            spacing: 10px;
+            alignment: start;
+            HorizontalLayout {
+                spacing: 10px;
+                height: 36px;
+                Text {
+                    horizontal-stretch: 1;
+                    text: @tr("{n} appareil sur ce bridge" | "{n} appareils sur ce bridge" % Home.devices.length);
+                    font-size: 13.5px;
+                    color: Theme.text-dim;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                Button {
+                    text: @tr("Ajouter par numéro de série");
+                    enabled: !Home.searching;
+                    clicked => { root.serials = true; }
+                }
+                Button {
+                    text: @tr("Rechercher des appareils");
+                    primary: true;
+                    enabled: !Home.searching;
+                    clicked => { Home.search-devices(""); }
+                }
+            }
+            if Home.searching: Panel {
+                height: 64px;
+                HorizontalLayout {
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    spacing: 14px;
+                    Led {
+                        y: (parent.height - self.height) / 2;
+                        on: mod(animation-tick(), 1000ms) < 500ms;
+                    }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        spacing: 3px;
+                        Text {
+                            text: @tr("Recherche en cours…");
+                            font-size: 14px;
+                            font-weight: 600;
+                            color: Theme.text;
+                        }
+                        Text {
+                            text: @tr("Allumez les nouvelles lampes près du bridge. Les appareils trouvés s'affichent ici au fur et à mesure ; la recherche dure environ une minute.");
+                            font-size: 12.5px;
+                            color: Theme.text-dim;
+                            overflow: elide;
+                        }
+                    }
+                }
+            }
+            for d in Home.devices: DeviceRow { device: d; }
+        }
+    }
+    if root.serials: NameDialog {
+        title: @tr("Ajouter par numéro de série");
+        note: @tr("Pour une lampe déjà reliée à un autre bridge ou à une télécommande. Le numéro de série compte 6 caractères ; il est imprimé sur la lampe ou sur sa boîte. Jusqu'à 10 numéros, séparés par des espaces.");
+        placeholder: @tr("Par exemple : A1B2C3");
+        limited: false;
+        action: @tr("Rechercher");
+        done(text) => {
+            root.serials = false;
+            Home.search-devices(text);
+        }
+        cancel => { root.serials = false; }
+    }
+}
+
+// A line of the device panel: what it is, and its value.
+component Fact inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> value;
+    in property <color> colour: Theme.text;
+    spacing: 12px;
+    height: 22px;
+    Text {
+        width: 120px;
+        text: root.title;
+        font-size: 13px;
+        color: Theme.text-dim;
+        vertical-alignment: center;
+    }
+    Text {
+        horizontal-stretch: 1;
+        text: root.value;
+        font-size: 13px;
+        color: root.colour;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
+// The device open: what it is, its room, and what can be done with it.
+export component DevicePanel inherits Rectangle {
+    property <DeviceItem> device: Home.device;
+    property <bool> renaming;
+    property <bool> deleting;
+    property <length> chip: 140px;
+    property <int> per-row: max(1, floor((content.width - 48px + 6px) / (root.chip + 6px)));
+
+    function close() {
+        Home.open-device = "";
+        Home.opened();
+    }
+
+    background: Theme.scrim;
+    TouchArea {
+        clicked => { root.close(); }
+    }
+    panel := Rectangle {
+        width: min(620px, root.width - 64px);
+        height: min(root.height - 48px, content.preferred-height);
+        background: Theme.panel;
+        border-radius: Theme.radius + 2px;
+        border-width: 1px;
+        border-color: Theme.edge;
+        drop-shadow-color: #000000a0;
+        drop-shadow-offset-y: 10px;
+        drop-shadow-blur: 36px;
+        TouchArea { }
+        Bevel { x: 10px; width: panel.width - 20px; }
+        content := VerticalLayout {
+            padding: 24px;
+            spacing: 14px;
+            HorizontalLayout {
+                spacing: 12px;
+                height: 38px;
+                KindWell {
+                    y: (parent.height - self.height) / 2;
+                    kind: root.device.kind;
+                    lit: root.device.new;
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    text: root.deleting ? @tr("Retirer « {} » du bridge ?", root.device.name) : root.device.name;
+                    font-size: root.deleting ? 15px : 19px;
+                    font-weight: 600;
+                    color: Theme.text;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                Pending {
+                    y: (parent.height - self.height) / 2;
+                    waiting: root.device.pending;
+                }
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: Icons.close;
+                    accessible-name: @tr("Fermer");
+                    clicked => { root.close(); }
+                }
+            }
+            if root.device.new: Text {
+                text: @tr("Nouvel appareil : faites-le clignoter pour le reconnaître, puis donnez-lui un nom et une pièce.");
+                font-size: 13px;
+                color: Theme.accent;
+                wrap: word-wrap;
+            }
+            if root.deleting: Text {
+                text: @tr("Il disparaît de ses pièces, zones et scènes. Pour le retrouver, il faudra le réinitialiser puis le rechercher à nouveau.");
+                font-size: 13px;
+                color: Theme.text-dim;
+                wrap: word-wrap;
+            }
+            Groove { }
+            Fact {
+                title: @tr("Produit");
+                value: root.device.product;
+            }
+            Fact {
+                title: @tr("Modèle");
+                value: root.device.model;
+            }
+            Fact {
+                title: @tr("Fabricant");
+                value: root.device.manufacturer;
+            }
+            Fact {
+                title: @tr("Firmware");
+                value: root.device.firmware == "" ? "—" : root.device.firmware;
+            }
+            Fact {
+                title: @tr("Mise à jour");
+                value: Devices.update-text(root.device.update);
+                colour: root.device.update == 2 ? Theme.accent : Theme.text;
+            }
+            if root.device.battery >= 0: Fact {
+                title: @tr("Batterie");
+                value: @tr("{} %", root.device.battery);
+                colour: root.device.battery < 15 ? Theme.error : Theme.text;
+            }
+            Fact {
+                title: @tr("Zigbee");
+                value: root.device.reachable ? @tr("Joignable") : @tr("Injoignable");
+                colour: root.device.reachable ? Theme.text : Theme.error;
+            }
+            Groove { }
+            Caption { text: @tr("PIÈCE"); }
+            if Home.rooms.length == 0: Text {
+                text: @tr("Aucune pièce sur ce bridge.");
+                font-size: 13px;
+                color: Theme.text-dim;
+            }
+            Rectangle {
+                height: ceil(Home.rooms.length / root.per-row) * 40px;
+                for g[i] in Home.rooms: chip := Rectangle {
+                    property <bool> picked: g.id == root.device.room;
+                    x: mod(i, root.per-row) * (root.chip + 6px);
+                    y: floor(i / root.per-row) * 40px;
+                    width: root.chip;
+                    height: 34px;
+                    border-radius: Theme.radius-small;
+                    background: self.picked ? Theme.key : chip-touch.has-hover ? Theme.key-hover : Theme.well;
+                    border-width: 1px;
+                    border-color: self.picked ? Theme.accent.darker(0.3) : Theme.edge;
+                    accessible-role: button;
+                    accessible-label: g.name;
+                    accessible-checked: self.picked;
+                    accessible-action-default => { Home.device-room(root.device.id, g.id); }
+                    if chip.picked: Bevel { x: 4px; width: chip.width - 8px; }
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 10px;
+                        spacing: 8px;
+                        Icon {
+                            y: (parent.height - self.height) / 2;
+                            icon: Icons.rooms;
+                            size: 15px;
+                            color: chip.picked ? Theme.accent : Theme.text-dim;
+                        }
+                        Text {
+                            horizontal-stretch: 1;
+                            text: g.name;
+                            font-size: 12.5px;
+                            font-weight: 500;
+                            color: chip.picked ? Theme.text : Theme.text-dim;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                    }
+                    chip-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { Home.device-room(root.device.id, g.id); }
+                    }
+                }
+            }
+            Groove { }
+            HorizontalLayout {
+                spacing: 10px;
+                if !root.deleting: Button {
+                    text: @tr("Faire clignoter");
+                    enabled: root.device.reachable;
+                    clicked => { Home.identify(root.device.id); }
+                }
+                if !root.deleting: Button {
+                    text: @tr("Renommer");
+                    clicked => { root.renaming = true; }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                if !root.deleting: Button {
+                    text: @tr("Retirer du bridge");
+                    clicked => { root.deleting = true; }
+                }
+                if !root.deleting && root.device.new: Button {
+                    text: @tr("Terminé");
+                    primary: true;
+                    clicked => {
+                        Home.settled(root.device.id);
+                        root.close();
+                    }
+                }
+                if root.deleting: Button {
+                    text: @tr("Annuler");
+                    clicked => { root.deleting = false; }
+                }
+                if root.deleting: Button {
+                    text: @tr("Retirer");
+                    primary: true;
+                    clicked => {
+                        root.deleting = false;
+                        Home.delete(root.device.id);
+                        root.close();
+                    }
+                }
+            }
+        }
+    }
+    if root.renaming: NameDialog {
+        title: @tr("Renommer l'appareil");
+        initial: root.device.name;
+        placeholder: @tr("Par exemple : Lampe du bureau");
+        action: @tr("Renommer");
+        done(name) => {
+            root.renaming = false;
+            Home.rename(root.device.id, name);
+        }
+        cancel => { root.renaming = false; }
+    }
+}

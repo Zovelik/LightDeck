@@ -1,0 +1,601 @@
+// The scenes of the active bridge: the list, a new scene from how a room's lights are
+// now, and the editor of one scene (its lights, its dynamic palette).
+
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+import { Bevel, Button, Field, Groove, Icon, IconButton, Led, Lens, Slider, Switch } from "widgets.slint";
+import { Caption, Home, NameDialog, Panel, Pending, SceneItem, SceneLightItem, Star, Swatches, Well } from "home.slint";
+
+// A section's title in capitals.
+component Heading inherits Text {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.6px;
+    color: Theme.text-off;
+}
+
+// One scene in the list: show it, mark it, open it.
+component SceneRow inherits Panel {
+    in property <SceneItem> scene;
+    height: 60px;
+    border-radius: Theme.radius-small + 2px;
+    drop-shadow-blur: 6px;
+    drop-shadow-offset-y: 2px;
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 12px;
+        spacing: 12px;
+        if !root.scene.smart: Swatches {
+            y: (parent.height - self.height) / 2;
+            colours: root.scene.colours;
+            size: 24px;
+        }
+        if root.scene.smart: Rectangle {
+            width: 24px;
+            Icon {
+                icon: Icons.automations;
+                size: 20px;
+                color: root.scene.active ? Theme.accent : Theme.text-dim;
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 3px;
+            HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    horizontal-stretch: 1;
+                    text: root.scene.name;
+                    font-size: 14px;
+                    font-weight: 600;
+                    color: Theme.text;
+                    overflow: elide;
+                }
+                Pending {
+                    y: (parent.height - self.height) / 2;
+                    waiting: root.scene.pending;
+                }
+            }
+            Text {
+                text: root.scene.smart ? @tr("Scène horaire : change au fil de la journée")
+                    : root.scene.dynamic-active ? @tr("Affichée, en dynamique")
+                    : root.scene.active ? @tr("Affichée")
+                    : root.scene.palette.length > 0 ? @tr("Palette dynamique de {n} couleur" | "Palette dynamique de {n} couleurs" % root.scene.palette.length)
+                    : @tr("Statique");
+                font-size: 12.5px;
+                color: root.scene.active ? Theme.accent : Theme.text-dim;
+                overflow: elide;
+            }
+        }
+        Led {
+            y: (parent.height - self.height) / 2;
+            on: root.scene.active;
+        }
+        Star {
+            y: (parent.height - self.height) / 2;
+            on: root.scene.favourite;
+            accessible-name: @tr("Favori : {}", root.scene.name);
+            toggled(on) => { Home.favourite(root.scene.id, on); }
+        }
+        if root.scene.palette.length > 0: IconButton {
+            y: (parent.height - self.height) / 2;
+            icon: Icons.scenes;
+            lit: root.scene.dynamic-active;
+            accessible-name: @tr("Afficher {} en dynamique", root.scene.name);
+            clicked => { Home.recall(root.scene.id, true); }
+        }
+        IconButton {
+            y: (parent.height - self.height) / 2;
+            icon: Icons.play;
+            lit: root.scene.active && !root.scene.dynamic-active;
+            accessible-name: @tr("Afficher {}", root.scene.name);
+            clicked => {
+                if root.scene.smart { Home.recall-smart(root.scene.id); } else { Home.recall(root.scene.id, false); }
+            }
+        }
+        IconButton {
+            y: (parent.height - self.height) / 2;
+            icon: Icons.rename;
+            enabled: !root.scene.smart;
+            opacity: root.scene.smart ? 0 : 1;
+            accessible-name: @tr("Modifier {}", root.scene.name);
+            clicked => {
+                Home.open-scene = root.scene.id;
+                Home.opened();
+            }
+        }
+    }
+}
+
+// A choice among rooms and zones, for a new scene.
+component GroupChoice inherits Rectangle {
+    in property <string> name;
+    in property <bool> zone;
+    in property <bool> picked;
+    callback clicked();
+    height: 34px;
+    border-radius: Theme.radius-small;
+    background: root.picked ? Theme.key : touch.has-hover ? Theme.key-hover : Theme.well;
+    border-width: 1px;
+    border-color: root.picked ? Theme.accent.darker(0.3) : Theme.edge;
+    accessible-role: button;
+    accessible-label: root.name;
+    accessible-checked: root.picked;
+    accessible-action-default => { root.clicked(); }
+    if root.picked: Bevel { x: 4px; width: root.width - 8px; }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 8px;
+        Icon {
+            y: (parent.height - self.height) / 2;
+            icon: root.zone ? Icons.zones : Icons.rooms;
+            size: 15px;
+            color: root.picked ? Theme.accent : Theme.text-dim;
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: root.name;
+            font-size: 12.5px;
+            font-weight: 500;
+            color: root.picked ? Theme.text : Theme.text-dim;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// A new scene: its name, and the room or zone whose lights it takes as they are now.
+component NewScene inherits Rectangle {
+    callback done();
+    property <string> group: Home.rooms.length > 0 ? Home.rooms[0].id : Home.zones.length > 0 ? Home.zones[0].id : "";
+    property <length> choice: 150px;
+    property <int> per-row: max(1, floor((content.width - 48px + 6px) / (root.choice + 6px)));
+
+    background: Theme.scrim;
+    TouchArea { }
+    panel := Rectangle {
+        width: min(520px, root.width - 64px);
+        height: min(root.height - 48px, content.preferred-height);
+        background: Theme.panel;
+        border-radius: Theme.radius + 2px;
+        border-width: 1px;
+        border-color: Theme.edge;
+        drop-shadow-color: #000000a0;
+        drop-shadow-offset-y: 10px;
+        drop-shadow-blur: 36px;
+        Bevel { x: 10px; width: panel.width - 20px; }
+        content := VerticalLayout {
+            padding: 24px;
+            spacing: 14px;
+            Text {
+                text: @tr("Nouvelle scène");
+                font-size: 19px;
+                font-weight: 600;
+                color: Theme.text;
+            }
+            Text {
+                text: @tr("La scène reprend la couleur et la luminosité de chaque lumière de la pièce ou de la zone choisie, telles qu'elles sont maintenant. Vous pourrez ensuite la régler lumière par lumière.");
+                font-size: 13.5px;
+                color: Theme.text-dim;
+                wrap: word-wrap;
+            }
+            name := Field {
+                placeholder: @tr("Par exemple : Lecture");
+                accessible-name: @tr("Nom");
+                init => { self.focus-input(); }
+            }
+            Heading { text: @tr("PIÈCES"); }
+            Rectangle {
+                height: ceil(Home.rooms.length / root.per-row) * 40px;
+                for g[i] in Home.rooms: GroupChoice {
+                    x: mod(i, root.per-row) * (root.choice + 6px);
+                    y: floor(i / root.per-row) * 40px;
+                    width: root.choice;
+                    name: g.name;
+                    picked: root.group == g.id;
+                    clicked => { root.group = g.id; }
+                }
+            }
+            if Home.zones.length > 0: Heading { text: @tr("ZONES"); }
+            if Home.zones.length > 0: Rectangle {
+                height: ceil(Home.zones.length / root.per-row) * 40px;
+                for g[i] in Home.zones: GroupChoice {
+                    x: mod(i, root.per-row) * (root.choice + 6px);
+                    y: floor(i / root.per-row) * 40px;
+                    width: root.choice;
+                    name: g.name;
+                    zone: true;
+                    picked: root.group == g.id;
+                    clicked => { root.group = g.id; }
+                }
+            }
+            HorizontalLayout {
+                spacing: 10px;
+                alignment: end;
+                Button {
+                    text: @tr("Annuler");
+                    clicked => { root.done(); }
+                }
+                Button {
+                    text: @tr("Capturer");
+                    primary: true;
+                    enabled: name.text != "" && root.group != "";
+                    clicked => {
+                        Home.capture(root.group, name.text);
+                        root.done();
+                    }
+                }
+            }
+        }
+    }
+}
+
+
+
+// Every scene of the bridge, by room or zone.
+export component ScenesPage inherits Rectangle {
+    property <bool> creating;
+
+    Flickable {
+        // The page scrolls inside the window: it never sets the window's size.
+        min-width: 0px;
+        min-height: 0px;
+        preferred-width: 0px;
+        preferred-height: 0px;
+        max-width: 100000px;
+        max-height: 100000px;
+        interactive: false;
+        mouse-drag-pan-enabled: false;
+        content-width: self.width;
+        content-height: max(self.height, list.preferred-height);
+        list := VerticalLayout {
+            x: 0px;
+            y: 0px;
+            width: root.width;
+            padding-left: 32px;
+            padding-right: 32px;
+            padding-bottom: 32px;
+            spacing: 10px;
+            alignment: start;
+            HorizontalLayout {
+                spacing: 16px;
+                height: 36px;
+                Text {
+                    horizontal-stretch: 1;
+                    text: Home.scenes.length == 0
+                        ? @tr("Aucune scène sur ce bridge. Réglez les lumières d'une pièce, puis capturez-les.")
+                        : @tr("Une scène s'affiche d'un clic ; l'étoile la place en tête de sa pièce.");
+                    font-size: 13.5px;
+                    color: Theme.text-dim;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                Button {
+                    text: @tr("Nouvelle scène");
+                    enabled: Home.rooms.length + Home.zones.length > 0;
+                    clicked => { root.creating = true; }
+                }
+            }
+            for sc[i] in Home.scenes: VerticalLayout {
+                spacing: 8px;
+                if i == 0 || Home.scenes[i - 1].group != sc.group: Heading {
+                    height: 26px;
+                    vertical-alignment: bottom;
+                    text: sc.group-name;
+                    overflow: elide;
+                }
+                SceneRow { scene: sc; }
+            }
+        }
+    }
+    if root.creating: NewScene {
+        done => { root.creating = false; }
+    }
+}
+
+// A light's setting in the scene being edited.
+component SceneLightRow inherits Rectangle {
+    in property <SceneLightItem> item;
+    height: 44px;
+    HorizontalLayout {
+        spacing: 12px;
+        Lens {
+            y: (parent.height - self.height) / 2;
+            size: 24px;
+            colour: root.item.colour;
+            on: root.item.on;
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: root.item.name;
+            font-size: 13.5px;
+            font-weight: 500;
+            color: root.item.on ? Theme.text : Theme.text-dim;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Switch {
+            y: (parent.height - self.height) / 2;
+            on: root.item.on;
+            accessible-name: @tr("Allumée dans la scène : {}", root.item.name);
+            toggled(on) => { Home.scene-light(Home.open-scene, root.item.light, on, root.item.brightness); }
+        }
+        Slider {
+            y: (parent.height - self.height) / 2;
+            width: 170px;
+            value: root.item.on ? root.item.brightness : 0;
+            enabled: root.item.on;
+            accessible-name: @tr("Luminosité dans la scène : {}", root.item.name);
+            released(v) => { Home.scene-light(Home.open-scene, root.item.light, true, v); }
+        }
+    }
+}
+
+// The scene open: each light's setting, its dynamic palette, and what can be done with it.
+export component SceneEditor inherits Rectangle {
+    property <SceneItem> scene: Home.scene;
+    property <bool> renaming;
+    property <bool> duplicating;
+    property <bool> deleting;
+
+    function close() {
+        Home.open-scene = "";
+        Home.opened();
+    }
+
+    background: Theme.scrim;
+    TouchArea {
+        clicked => { root.close(); }
+    }
+    panel := Rectangle {
+        width: min(780px, root.width - 64px);
+        height: min(root.height - 48px, content.preferred-height);
+        background: Theme.panel;
+        border-radius: Theme.radius + 2px;
+        border-width: 1px;
+        border-color: Theme.edge;
+        drop-shadow-color: #000000a0;
+        drop-shadow-offset-y: 10px;
+        drop-shadow-blur: 36px;
+        TouchArea { }
+        Bevel { x: 10px; width: panel.width - 20px; }
+        content := VerticalLayout {
+            padding: 24px;
+            spacing: 16px;
+            HorizontalLayout {
+                spacing: 12px;
+                height: 36px;
+                Swatches {
+                    y: (parent.height - self.height) / 2;
+                    colours: root.scene.colours;
+                    size: 28px;
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    Text {
+                        text: root.deleting ? @tr("Supprimer la scène « {} » ?", root.scene.name) : root.scene.name;
+                        font-size: root.deleting ? 15px : 19px;
+                        font-weight: 600;
+                        color: Theme.text;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: root.scene.group-name;
+                        font-size: 12.5px;
+                        color: Theme.text-dim;
+                        overflow: elide;
+                    }
+                }
+                if root.deleting: Button {
+                    y: (parent.height - self.height) / 2;
+                    text: @tr("Annuler");
+                    clicked => { root.deleting = false; }
+                }
+                if root.deleting: Button {
+                    y: (parent.height - self.height) / 2;
+                    text: @tr("Supprimer");
+                    primary: true;
+                    clicked => {
+                        root.deleting = false;
+                        Home.delete(root.scene.id);
+                        root.close();
+                    }
+                }
+                if !root.deleting: Pending {
+                    y: (parent.height - self.height) / 2;
+                    waiting: root.scene.pending;
+                }
+                if !root.deleting: Star {
+                    y: (parent.height - self.height) / 2;
+                    on: root.scene.favourite;
+                    accessible-name: @tr("Favori : {}", root.scene.name);
+                    toggled(on) => { Home.favourite(root.scene.id, on); }
+                }
+                if !root.deleting: IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: Icons.rename;
+                    accessible-name: @tr("Renommer");
+                    clicked => { root.renaming = true; }
+                }
+                if !root.deleting: IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: Icons.duplicate;
+                    accessible-name: @tr("Dupliquer");
+                    clicked => { root.duplicating = true; }
+                }
+                if !root.deleting: IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: Icons.delete;
+                    accessible-name: @tr("Supprimer");
+                    clicked => { root.deleting = true; }
+                }
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: Icons.close;
+                    accessible-name: @tr("Fermer");
+                    clicked => { root.close(); }
+                }
+            }
+            Groove { }
+            HorizontalLayout {
+                spacing: 24px;
+                // Each light's setting, scrolling inside the panel.
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 8px;
+                    Caption { text: @tr("LUMIÈRES"); }
+                    Well {
+                        Flickable {
+                            min-width: 0px;
+                            min-height: min(lights.preferred-height, 120px);
+                            preferred-width: 0px;
+                            preferred-height: lights.preferred-height;
+                            max-height: 320px;
+                            interactive: false;
+                            mouse-drag-pan-enabled: false;
+                            content-width: self.width;
+                            content-height: max(self.height, lights.preferred-height);
+                            lights := VerticalLayout {
+                                x: 0px;
+                                y: 0px;
+                                width: parent.width;
+                                padding: 10px;
+                                padding-left: 14px;
+                                padding-right: 14px;
+                                alignment: start;
+                                if Home.scene-lights.length == 0: Text {
+                                    text: @tr("Cette scène ne règle aucune lumière.");
+                                    font-size: 13px;
+                                    color: Theme.text-dim;
+                                }
+                                for l in Home.scene-lights: SceneLightRow { item: l; }
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        alignment: start;
+                        Button {
+                            text: @tr("Reprendre l'état actuel des lumières");
+                            clicked => { Home.recapture(root.scene.id); }
+                        }
+                    }
+                }
+                // The dynamic palette: the colours the lights drift through.
+                VerticalLayout {
+                    width: 250px;
+                    spacing: 8px;
+                    alignment: start;
+                    Caption { text: @tr("PALETTE DYNAMIQUE"); }
+                    if root.scene.palette.length == 0: Text {
+                        text: @tr("Sans palette, la scène reste fixe. Prenez les couleurs de ses lumières pour qu'elle évolue doucement.");
+                        font-size: 12.5px;
+                        color: Theme.text-dim;
+                        wrap: word-wrap;
+                    }
+                    if root.scene.palette.length > 0: Rectangle {
+                        height: ceil(root.scene.palette.length / 6) * 40px;
+                        for c[i] in root.scene.palette: Rectangle {
+                            x: mod(i, 6) * 40px;
+                            y: floor(i / 6) * 40px;
+                            width: 34px;
+                            height: 34px;
+                            Lens {
+                                size: 30px;
+                                colour: c;
+                                on: true;
+                                drop-shadow-blur: 6px;
+                            }
+                            // Taken out of the palette by a click; at least one stays.
+                            accessible-role: button;
+                            accessible-label: @tr("Retirer la couleur {}", i + 1);
+                            accessible-action-default => { Home.palette-remove(root.scene.id, i); }
+                            Rectangle {
+                                width: 30px;
+                                height: 30px;
+                                border-radius: 15px;
+                                background: #00000080;
+                                opacity: swatch.has-hover && root.scene.palette.length > 1 ? 1 : 0;
+                                animate opacity { duration: 120ms; }
+                                Icon {
+                                    icon: Icons.close;
+                                    size: 14px;
+                                    color: #ffffff;
+                                }
+                            }
+                            swatch := TouchArea {
+                                mouse-cursor: root.scene.palette.length > 1 ? pointer : default;
+                                clicked => { Home.palette-remove(root.scene.id, i); }
+                            }
+                        }
+                    }
+                    Button {
+                        text: @tr("Prendre les couleurs des lumières");
+                        clicked => { Home.palette-from-lights(root.scene.id); }
+                    }
+                    if root.scene.palette.length > 0: Rectangle { height: 4px; }
+                    if root.scene.palette.length > 0: HorizontalLayout {
+                        Caption { text: @tr("VITESSE"); horizontal-stretch: 1; }
+                        Caption { text: @tr("{} %", round(root.scene.speed * 100)); }
+                    }
+                    if root.scene.palette.length > 0: Slider {
+                        value: root.scene.speed * 100;
+                        accessible-name: @tr("Vitesse de la palette");
+                        released(v) => { Home.scene-speed(root.scene.id, v / 100); }
+                    }
+                    if root.scene.palette.length > 0: HorizontalLayout {
+                        Caption { text: @tr("LUMINOSITÉ"); horizontal-stretch: 1; }
+                        Caption { text: @tr("{} %", round(root.scene.palette-brightness)); }
+                    }
+                    if root.scene.palette.length > 0: Slider {
+                        value: root.scene.palette-brightness;
+                        minimum: 1;
+                        accessible-name: @tr("Luminosité de la palette");
+                        released(v) => { Home.scene-brightness(root.scene.id, v); }
+                    }
+                }
+            }
+            Groove { }
+            HorizontalLayout {
+                spacing: 10px;
+                alignment: end;
+                if root.scene.palette.length > 0: Button {
+                    text: @tr("Afficher en dynamique");
+                    clicked => { Home.recall(root.scene.id, true); }
+                }
+                Button {
+                    text: @tr("Afficher");
+                    primary: true;
+                    clicked => { Home.recall(root.scene.id, false); }
+                }
+            }
+        }
+    }
+    if root.renaming: NameDialog {
+        title: @tr("Renommer la scène");
+        initial: root.scene.name;
+        action: @tr("Renommer");
+        done(name) => {
+            root.renaming = false;
+            Home.rename(root.scene.id, name);
+        }
+        cancel => { root.renaming = false; }
+    }
+    if root.duplicating: NameDialog {
+        title: @tr("Dupliquer la scène");
+        note: @tr("La copie garde les réglages de « {} » et sa palette, dans la même pièce ou zone.", root.scene.name);
+        initial: @tr("{} (copie)", root.scene.name);
+        action: @tr("Dupliquer");
+        done(name) => {
+            root.duplicating = false;
+            Home.duplicate(root.scene.id, name);
+        }
+        cancel => { root.duplicating = false; }
+    }
+}

@@ -165,8 +165,28 @@ pub fn setup(ui: &AppWindow, cfg: Config, save: impl Fn(&Config) + 'static) {
     prefs.set_theme(cfg.theme_index());
     ui.global::<Theme>().set_mode(cfg.theme_index());
 
+    control::set_favourites(cfg.favourites.clone());
+
     let cfg = Rc::new(RefCell::new(cfg));
     let save = Rc::new(save);
+    // A scene marked or unmarked: kept in the settings, shown at once.
+    ui.global::<Home>().on_favourite({
+        let weak = ui.as_weak();
+        let (cfg, save) = (cfg.clone(), save.clone());
+        move |id, on| {
+            let Some(ui) = weak.upgrade() else { return };
+            {
+                let mut c = cfg.borrow_mut();
+                c.favourites.retain(|f| f.as_str() != id.as_str());
+                if on {
+                    c.favourites.push(id.into());
+                }
+                control::set_favourites(c.favourites.clone());
+            }
+            control::refresh(&ui);
+            save(&cfg.borrow());
+        }
+    });
     prefs.on_set_language({
         let weak = ui.as_weak();
         let (cfg, save) = (cfg.clone(), save.clone());

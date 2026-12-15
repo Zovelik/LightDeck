@@ -169,6 +169,44 @@ pub struct Scene {
     pub status: Option<SceneStatus>,
 }
 
+/// A time-based scene: other scenes through the day.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct SmartScene {
+    pub id: String,
+    pub metadata: Metadata,
+    pub group: ResourceRef,
+    /// "active" or "inactive".
+    pub state: String,
+}
+
+/// Whether a device's firmware can be updated.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct DeviceSoftwareUpdate {
+    pub id: String,
+    pub owner: ResourceRef,
+    /// "no_update", "update_pending", "ready_to_install", "installing" or "unknown".
+    pub state: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct PowerState {
+    /// "normal", "low" or "critical".
+    pub battery_state: String,
+    pub battery_level: Option<u8>,
+}
+
+/// The battery of a device that has one.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct DevicePower {
+    pub id: String,
+    pub owner: ResourceRef,
+    pub power_state: PowerState,
+}
+
 /// The search for new Zigbee devices.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(default)]
@@ -381,6 +419,26 @@ mod tests {
         assert_eq!(
             LightUpdate::effect("candle").to_json(),
             json!({"effects": {"effect": "candle"}})
+        );
+    }
+
+    #[test]
+    fn devices_details_read() {
+        let u: DeviceSoftwareUpdate = serde_json::from_value(json!({"id": "u",
+            "owner": {"rid": "d", "rtype": "device"}, "state": "ready_to_install", "problems": []}))
+        .unwrap();
+        assert_eq!(u.state, "ready_to_install");
+        let p: DevicePower = serde_json::from_value(json!({"id": "p",
+            "power_state": {"battery_state": "normal", "battery_level": 87}}))
+        .unwrap();
+        assert_eq!(p.power_state.battery_level, Some(87));
+        let s: SmartScene =
+            serde_json::from_value(json!({"id": "s", "metadata": {"name": "Natural light"},
+            "group": {"rid": "r", "rtype": "room"}, "state": "active", "week_timeslots": []}))
+            .unwrap();
+        assert_eq!(
+            (s.metadata.name.as_str(), s.state.as_str()),
+            ("Natural light", "active")
         );
     }
 

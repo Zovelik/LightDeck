@@ -1,5 +1,6 @@
-//! The simulated installation: two rooms, a zone, five colour lamps, three scenes and
-//! an automation, described as a bridge describes them.
+//! The simulated installation: two rooms, a zone, five colour lamps and a dimmer
+//! switch, four scenes (one dynamic) and a time-based one, and an automation, described
+//! as a bridge describes them.
 
 use serde_json::{Value, json};
 
@@ -26,14 +27,19 @@ pub fn lamp(
     on: bool,
     bri: f64,
 ) -> (String, String) {
-    let (dev, light, zc) = (ids.fresh(), ids.fresh(), ids.fresh());
+    let (dev, light, zc, sw) = (ids.fresh(), ids.fresh(), ids.fresh(), ids.fresh());
     out.push(json!({
         "id": dev, "type": "device",
         "metadata": {"name": name, "archetype": "sultan_bulb"},
         "product_data": {"model_id": "LCA001", "manufacturer_name": "Signify Netherlands B.V.",
             "product_name": "Hue color lamp", "software_version": "1.122.2",
             "product_archetype": "sultan_bulb", "certified": true},
-        "services": [r(&light, "light"), r(&zc, "zigbee_connectivity")]
+        "services": [r(&light, "light"), r(&zc, "zigbee_connectivity"),
+                     r(&sw, "device_software_update")]
+    }));
+    out.push(json!({
+        "id": sw, "type": "device_software_update", "owner": r(&dev, "device"),
+        "state": "no_update", "problems": []
     }));
     out.push(json!({
         "id": light, "type": "light", "owner": r(&dev, "device"),
@@ -158,6 +164,47 @@ pub fn resources(ids: &mut Ids, bridge_id: &str) -> Vec<Value> {
     out.push(scene(ids, "Relax", &living, "room", &ll, 55.0, 447));
     out.push(scene(ids, "Concentrate", &kitchen, "room", &kl, 100.0, 233));
     out.push(scene(ids, "Evening", &zone, "zone", &all, 40.0, 400));
+    // A dynamic scene: its lights drift through a palette.
+    let mut sunset = scene(ids, "Sunset", &living, "room", &ll, 70.0, 450);
+    sunset["palette"] = json!({
+        "color": [
+            {"color": {"xy": {"x": 0.58, "y": 0.38}}, "dimming": {"brightness": 70.0}},
+            {"color": {"xy": {"x": 0.50, "y": 0.41}}, "dimming": {"brightness": 70.0}},
+            {"color": {"xy": {"x": 0.45, "y": 0.27}}, "dimming": {"brightness": 70.0}}
+        ],
+        "dimming": [{"brightness": 70.0}], "color_temperature": [], "effects": []
+    });
+    out.push(sunset);
+
+    out.push(json!({
+        "id": ids.fresh(), "type": "smart_scene",
+        "metadata": {"name": "Natural light"},
+        "group": r(&living, "room"),
+        "week_timeslots": [], "transition_duration": 60000, "state": "inactive"
+    }));
+
+    // A dimmer switch on batteries, in the living room.
+    let (sdev, sbtn, spow, szc) = (ids.fresh(), ids.fresh(), ids.fresh(), ids.fresh());
+    out.push(json!({
+        "id": sdev, "type": "device",
+        "metadata": {"name": "Dimmer switch", "archetype": "unknown_archetype"},
+        "product_data": {"model_id": "RWL022", "manufacturer_name": "Signify Netherlands B.V.",
+            "product_name": "Hue dimmer switch", "software_version": "2.44.0",
+            "product_archetype": "unknown_archetype", "certified": true},
+        "services": [r(&sbtn, "button"), r(&spow, "device_power"), r(&szc, "zigbee_connectivity")]
+    }));
+    out.push(
+        json!({"id": sbtn, "type": "button", "owner": r(&sdev, "device"),
+        "metadata": {"control_id": 1}, "button": {"last_event": "short_release"}}),
+    );
+    out.push(
+        json!({"id": spow, "type": "device_power", "owner": r(&sdev, "device"),
+        "power_state": {"battery_state": "normal", "battery_level": 87}}),
+    );
+    out.push(
+        json!({"id": szc, "type": "zigbee_connectivity", "owner": r(&sdev, "device"),
+        "status": "connected", "mac_address": "00:17:88:01:00:00:00:01"}),
+    );
 
     let script = ids.fresh();
     out.push(json!({

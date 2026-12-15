@@ -126,7 +126,7 @@ async fn pairing_waits_for_the_link_button() {
     let state = bridge.with_key(creds.app_key).state().await.unwrap();
     assert_eq!(state.lights().len(), 5);
     assert_eq!(state.rooms().len(), 2);
-    assert_eq!(state.scenes().len(), 3);
+    assert_eq!(state.scenes().len(), 4);
     assert_eq!(state.behavior_instances().len(), 1);
 }
 
@@ -242,7 +242,7 @@ async fn a_device_search_adds_the_new_lamp() {
         }
     }
     assert!(state.find_light("Hue color lamp 1").is_some());
-    assert_eq!(state.devices().len(), 7);
+    assert_eq!(state.devices().len(), 8);
 }
 
 #[tokio::test]
@@ -269,4 +269,74 @@ async fn the_commander_sends_the_latest_value() {
     let failures = failures.lock().unwrap();
     assert_eq!(failures.len(), 1);
     assert_eq!(failures[0].0.1, "missing");
+}
+
+#[tokio::test]
+async fn devices_are_identified_and_removed_and_smart_scenes_start() {
+    let fake = start(CertKind::SelfSigned).await;
+    let bridge = paired(&fake).await;
+    let state = bridge.state().await.unwrap();
+
+    // Firmware and battery, as the bridge reports them.
+    let switch = state
+        .devices()
+        .into_iter()
+        .find(|d| d.metadata.name == "Dimmer switch")
+        .unwrap();
+    assert_eq!(
+        state
+            .power_of(&switch.id)
+            .unwrap()
+            .power_state
+            .battery_level,
+        Some(87)
+    );
+    let sofa = state.find_light("Sofa").unwrap();
+    let lamp = sofa.owner.rid.clone();
+    assert_eq!(state.software_update_of(&lamp).unwrap().state, "no_update");
+
+    // Identify changes nothing kept.
+    let before = fake.resource(&lamp).unwrap();
+    bridge
+        .put(
+            "device",
+            &lamp,
+            &json!({"identify": {"action": "identify"}}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(fake.resource(&lamp).unwrap(), before);
+
+    // A device removed takes its services with it and leaves its room.
+    let living = state.room_of_device(&lamp).unwrap();
+    bridge.delete("device", &lamp).await.unwrap();
+    assert!(fake.resource(&lamp).is_none());
+    assert!(fake.resource(&sofa.id).is_none());
+    let children = fake.resource(&living).unwrap()["children"].clone();
+    assert!(!children.to_string().contains(&lamp));
+
+    // A time-based scene starts; recalling a scene ends the others of its room.
+    let smart = state.smart_scenes().into_iter().next().unwrap();
+    bridge
+        .put(
+            "smart_scene",
+            &smart.id,
+            &json!({"recall": {"action": "activate"}}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(fake.resource(&smart.id).unwrap()["state"], "active");
+    let scenes = state.scenes();
+    let in_living: Vec<_> = scenes.iter().filter(|s| s.group.rid == living).collect();
+    for s in &in_living {
+        bridge
+            .put("scene", &s.id, &json!({"recall": {"action": "active"}}))
+            .await
+            .unwrap();
+    }
+    let active: Vec<_> = in_living
+        .iter()
+        .filter(|s| fake.resource(&s.id).unwrap()["status"]["active"] != "inactive")
+        .collect();
+    assert_eq!(active.len(), 1);
 }

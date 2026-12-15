@@ -5,9 +5,11 @@ import { Icons } from "icons.slint";
 import { Bevel, Groove, Led, NavItem } from "widgets.slint";
 import { EmptyPage, Prefs, SettingsPage } from "pages.slint";
 import { AddBridge, FoundBridge, Link, SavedBridge } from "link.slint";
-import { GroupItem, GroupsPage, Home, LightItem, LightPanel, NoticeBar, Tint } from "home.slint";
+import { DeviceItem, GroupItem, GroupsPage, Home, LightItem, LightPanel, NoticeBar, SceneItem, SceneLightItem, Tint } from "home.slint";
+import { SceneEditor, ScenesPage } from "scenes.slint";
+import { DevicePanel, DevicesPage } from "devices.slint";
 
-export { FoundBridge, GroupItem, Home, LightItem, Link, Prefs, SavedBridge, Theme, Tint }
+export { DeviceItem, FoundBridge, GroupItem, Home, LightItem, Link, Prefs, SavedBridge, SceneItem, SceneLightItem, Theme, Tint }
 
 export component AppWindow inherits Window {
     title: "LightDeck";
@@ -35,9 +37,11 @@ export component AppWindow inherits Window {
     // Another page: whatever was open closes.
     function go(page: int) {
         root.page = page;
-        if Home.open-group != "" || Home.open-light != "" {
+        if Home.open-group != "" || Home.open-light != "" || Home.open-scene != "" || Home.open-device != "" {
             Home.open-group = "";
             Home.open-light = "";
+            Home.open-scene = "";
+            Home.open-device = "";
             Home.opened();
         }
     }
@@ -150,7 +154,9 @@ export component AppWindow inherits Window {
                 if root.page <= 1 && Link.status == 2: GroupsPage {
                     zone: root.page == 1;
                 }
-                if (root.page <= 1 && Link.status != 2) || (root.page > 1 && root.page < 5): EmptyPage {
+                if root.page == 2 && Link.status == 2: ScenesPage { }
+                if root.page == 4 && Link.status == 2: DevicesPage { }
+                if (root.page != 3 && root.page < 5 && Link.status != 2) || root.page == 3: EmptyPage {
                     icon: root.icons[root.page];
                     title: [
                         @tr("Aucune pièce pour l'instant"),
@@ -172,6 +178,18 @@ export component AppWindow inherits Window {
         }
     }
     if Home.open-light != "" && Link.status == 2: LightPanel {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+    }
+    if Home.open-scene != "" && Link.status == 2: SceneEditor {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+    }
+    if Home.open-device != "" && Link.status == 2: DevicePanel {
         x: 0px;
         y: 0px;
         width: root.width;
