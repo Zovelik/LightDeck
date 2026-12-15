@@ -1,0 +1,238 @@
+//! The bridge's state in memory: every resource as the bridge describes it, kept up to
+//! date by the event stream.
+
+use std::collections::HashMap;
+
+use serde::de::DeserializeOwned;
+use serde_json::Value;
+
+use crate::events::{Event, EventKind};
+use crate::model::{
+    BehaviorInstance, BehaviorScript, Device, Group, GroupedLight, Light, Scene,
+    ZigbeeConnectivity, ZigbeeDeviceDiscovery,
+};
+
+/// Every resource of a bridge, by id.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct State {
+    resources: HashMap<String, Value>,
+}
+
+impl State {
+    /// The state from the bridge's list of resources (`GET /clip/v2/resource`).
+    pub fn from_resources(list: Vec<Value>) -> Self {
+        let mut state = Self::default();
+        for r in list {
+            if let Some(id) = r.get("id").and_then(Value::as_str) {
+                state.resources.insert(id.to_owned(), r);
+            }
+        }
+        state
+    }
+
+    pub fn len(&self) -> usize {
+        self.resources.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.resources.is_empty()
+    }
+
+    /// A resource as JSON.
+    pub fn get(&self, id: &str) -> Option<&Value> {
+        self.resources.get(id)
+    }
+
+    /// The type of a resource ("light", "room", ...).
+    pub fn type_of(&self, id: &str) -> Option<&str> {
+        self.get(id)?.get("type")?.as_str()
+    }
+
+    /// Applies one event of the stream. Updates carry only what changed: they are merged
+    /// into what is known.
+    pub fn apply(&mut self, event: &Event) {
+        for data in &event.data {
+            let Some(id) = data.get("id").and_then(Value::as_str) else {
+                continue;
+            };
+            match event.kind {
+                EventKind::Add => {
+                    self.resources.insert(id.to_owned(), data.clone());
+                }
+                EventKind::Update => match self.resources.get_mut(id) {
+                    Some(known) => merge(known, data),
+                    // An update for something not known yet: what it says is all we know.
+                    None => {
+                        self.resources.insert(id.to_owned(), data.clone());
+                    }
+                },
+                EventKind::Delete => {
+                    self.resources.remove(id);
+                }
+                EventKind::Error | EventKind::Other => {}
+            }
+        }
+    }
+
+    /// The resources of one type, read as `T`; those that do not read are left out.
+    pub fn all<T: DeserializeOwned>(&self, rtype: &str) -> Vec<T> {
+        let mut list: Vec<(&String, T)> = self
+            .resources
+            .iter()
+            .filter(|(_, r)| r.get("type").and_then(Value::as_str) == Some(rtype))
+            .filter_map(|(id, r)| Some((id, serde_json::from_value(r.clone()).ok()?)))
+            .collect();
+        // A stable order, whatever the map's.
+        list.sort_by(|a, b| a.0.cmp(b.0));
+        list.into_iter().map(|(_, r)| r).collect()
+    }
+
+    /// One resource read as `T`.
+    pub fn one<T: DeserializeOwned>(&self, id: &str) -> Option<T> {
+        serde_json::from_value(self.get(id)?.clone()).ok()
+    }
+
+    pub fn lights(&self) -> Vec<Light> {
+        self.all("light")
+    }
+    pub fn grouped_lights(&self) -> Vec<GroupedLight> {
+        self.all("grouped_light")
+    }
+    pub fn rooms(&self) -> Vec<Group> {
+        self.all("room")
+    }
+    pub fn zones(&self) -> Vec<Group> {
+        self.all("zone")
+    }
+    pub fn devices(&self) -> Vec<Device> {
+        self.all("device")
+    }
+    pub fn scenes(&self) -> Vec<Scene> {
+        self.all("scene")
+    }
+    pub fn behavior_scripts(&self) -> Vec<BehaviorScript> {
+        self.all("behavior_script")
+    }
+    pub fn behavior_instances(&self) -> Vec<BehaviorInstance> {
+        self.all("behavior_instance")
+    }
+    pub fn zigbee_device_discovery(&self) -> Option<ZigbeeDeviceDiscovery> {
+        self.all("zigbee_device_discovery").into_iter().next()
+    }
+    pub fn zigbee_connectivity(&self) -> Vec<ZigbeeConnectivity> {
+        self.all("zigbee_connectivity")
+    }
+
+    /// The light named `name` (case ignored) or with this id.
+    pub fn find_light(&self, name_or_id: &str) -> Option<Light> {
+        self.lights()
+            .into_iter()
+            .find(|l| l.id == name_or_id || l.metadata.name.eq_ignore_ascii_case(name_or_id))
+    }
+
+    /// The name of a resource: its own, or its owner's (a light takes its device's).
+    pub fn name_of(&self, id: &str) -> Option<String> {
+        let r = self.get(id)?;
+        if let Some(name) = r.pointer("/metadata/name").and_then(Value::as_str) {
+            return Some(name.to_owned());
+        }
+        let owner = r.pointer("/owner/rid").and_then(Value::as_str)?;
+        if owner == id {
+            return None;
+        }
+        self.name_of(owner)
+    }
+}
+
+/// Merges `patch` into `target`: objects field by field, anything else replaced.
+pub fn merge(target: &mut Value, patch: &Value) {
+    match (target, patch) {
+        (Value::Object(t), Value::Object(p)) => {
+            for (k, v) in p {
+                match t.get_mut(k) {
+                    Some(existing) => merge(existing, v),
+                    None => {
+                        t.insert(k.clone(), v.clone());
+                    }
+                }
+            }
+        }
+        (t, p) => *t = p.clone(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn light(id: &str, name: &str, on: bool, bri: f64) -> Value {
+        json!({"id": id, "type": "light", "metadata": {"name": name},
+               "on": {"on": on}, "dimming": {"brightness": bri},
+               "owner": {"rid": "dev", "rtype": "device"}})
+    }
+
+    fn event(kind: EventKind, data: Vec<Value>) -> Event {
+        Event {
+            id: "e".into(),
+            kind,
+            data,
+        }
+    }
+
+    #[test]
+    fn updates_merge_into_what_is_known() {
+        let mut s = State::from_resources(vec![light("l1", "Desk", false, 50.0)]);
+        s.apply(&event(
+            EventKind::Update,
+            vec![json!({"id": "l1", "type": "light", "on": {"on": true}})],
+        ));
+        let l = s.find_light("desk").unwrap();
+        assert!(l.on.on);
+        assert_eq!(l.dimming.unwrap().brightness, 50.0, "kept");
+        assert_eq!(l.metadata.name, "Desk", "kept");
+    }
+
+    #[test]
+    fn adds_and_deletes() {
+        let mut s = State::default();
+        s.apply(&event(
+            EventKind::Add,
+            vec![light("l2", "Lamp", true, 10.0)],
+        ));
+        assert_eq!(s.lights().len(), 1);
+        assert_eq!(s.type_of("l2"), Some("light"));
+        s.apply(&event(
+            EventKind::Delete,
+            vec![json!({"id": "l2", "type": "light"})],
+        ));
+        assert!(s.is_empty());
+    }
+
+    #[test]
+    fn a_light_takes_its_devices_name_when_it_has_none() {
+        let s = State::from_resources(vec![
+            json!({"id": "l", "type": "light", "owner": {"rid": "dev", "rtype": "device"}}),
+            json!({"id": "dev", "type": "device", "metadata": {"name": "Hall"}}),
+        ]);
+        assert_eq!(s.name_of("l").as_deref(), Some("Hall"));
+        assert_eq!(s.name_of("missing"), None);
+    }
+
+    #[test]
+    fn merge_replaces_arrays_and_values() {
+        let mut v = json!({"a": {"b": 1, "c": [1, 2]}, "d": 1});
+        merge(&mut v, &json!({"a": {"c": [3]}, "d": {"e": 2}}));
+        assert_eq!(v, json!({"a": {"b": 1, "c": [3]}, "d": {"e": 2}}));
+    }
+
+    #[test]
+    fn lists_are_in_a_stable_order() {
+        let s = State::from_resources(vec![
+            light("b", "Two", true, 1.0),
+            light("a", "One", true, 1.0),
+        ]);
+        let names: Vec<_> = s.lights().into_iter().map(|l| l.metadata.name).collect();
+        assert_eq!(names, ["One", "Two"]);
+    }
+}

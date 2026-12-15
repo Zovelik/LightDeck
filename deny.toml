@@ -23,12 +23,17 @@ allow = [
     "MPL-2.0",
     "LicenseRef-Slint-Royalty-free-2.0",
     "Unlicense",
+    # Mozilla's root certificates as data (webpki-root-certs, through reqwest's
+    # rustls-platform-verifier); LightDeck checks bridges against its own roots.
+    "CDLA-Permissive-2.0",
 ]
 confidence-threshold = 0.9
 
 [bans]
 multiple-versions = "allow"
 wildcards = "deny"
+# The workspace's own crates refer to each other by path; none is published.
+allow-wildcard-paths = true
 
 [sources]
 unknown-registry = "deny"
