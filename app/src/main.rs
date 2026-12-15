@@ -105,6 +105,8 @@ fn main() -> Result<()> {
         ui.show()?;
     }
     slint::run_event_loop_until_quit()?;
+    // The icon goes away with the event loop.
+    #[cfg(windows)]
     drop(tray);
     runtime.shutdown_timeout(std::time::Duration::from_millis(500));
     Ok(())
