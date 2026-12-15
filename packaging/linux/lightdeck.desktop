@@ -1,0 +1,14 @@
+[Desktop Entry]
+Type=Application
+Name=LightDeck
+GenericName=Light controller
+GenericName[fr]=Contrôle de l'éclairage
+Comment=Control Philips Hue lights on the local network
+Comment[fr]=Contrôle des lumières Philips Hue sur le réseau local
+Exec=lightdeck
+Icon=lightdeck
+Terminal=false
+Categories=Utility;
+Keywords=LightDeck;Hue;Philips;lights;lamps;smart home;
+Keywords[fr]=LightDeck;Hue;Philips;lumières;lampes;éclairage;maison connectée;
+StartupWMClass=lightdeck

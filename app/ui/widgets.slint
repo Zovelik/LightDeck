@@ -1,0 +1,239 @@
+import { Theme } from "theme.slint";
+
+// A drawn icon from `Icons`, 24 x 24 units.
+export component Icon inherits Path {
+    in property <string> icon;
+    in property <color> color: Theme.text;
+    in property <length> size: 18px;
+    width: root.size;
+    height: root.size;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    commands: root.icon;
+    stroke: root.color;
+    stroke-width: 1.8px;
+    stroke-line-cap: round;
+    stroke-line-join: round;
+    fill: transparent;
+}
+
+// The light on the top edge of a raised panel, inside its outline.
+// Place it with `x` and `width`.
+export component Bevel inherits Rectangle {
+    y: 1px;
+    height: 1px;
+    background: @linear-gradient(90deg, transparent 0%, Theme.highlight 15%, Theme.highlight 85%, transparent 100%);
+}
+
+// A groove cut across a panel: a dark line over a light one.
+export component Groove inherits Rectangle {
+    height: 2px;
+    Rectangle { y: 0px; height: 1px; background: Theme.groove; }
+    Rectangle { y: 1px; height: 1px; background: Theme.groove-light; }
+}
+
+// A small indicator lamp: a lit lens with its glow, or a dark one when off.
+export component Led inherits Rectangle {
+    in property <bool> on;
+    in property <color> lit: Theme.lamp;
+    width: 8px;
+    height: 8px;
+    border-radius: 4px;
+    background: root.on
+        ? @radial-gradient(circle, root.lit.brighter(0.4) 0%, root.lit 60%, root.lit.darker(0.3) 100%)
+        : @radial-gradient(circle, Theme.idle.brighter(0.1) 0%, Theme.idle 70%, Theme.idle.darker(0.3) 100%);
+    border-width: 1px;
+    border-color: root.on ? root.lit.darker(0.2) : Theme.edge;
+    drop-shadow-color: root.on ? root.lit.with-alpha(0.7) : transparent;
+    drop-shadow-blur: 6px;
+}
+
+// An entry of the sidebar. The current page sits in a well, its lamp lit.
+export component NavItem inherits Rectangle {
+    in property <string> text;
+    in property <string> icon;
+    in property <bool> current;
+    callback clicked();
+
+    height: 38px;
+    border-radius: Theme.radius-small;
+    background: root.current ? Theme.well : ta.has-hover ? Theme.key-hover : transparent;
+    border-width: root.current ? 1px : 0px;
+    border-color: Theme.edge;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-item-selected: root.current;
+    accessible-action-default => { root.clicked(); }
+
+    // The shade of the well's top edge and the light on its bottom edge.
+    Rectangle {
+        x: 4px;
+        y: 1px;
+        width: parent.width - 8px;
+        height: 1px;
+        background: Theme.well-shade;
+        opacity: root.current ? 1 : 0;
+    }
+    Rectangle {
+        x: 6px;
+        y: parent.height;
+        width: parent.width - 12px;
+        height: 1px;
+        background: Theme.groove-light;
+        opacity: root.current ? 1 : 0;
+    }
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 12px;
+        spacing: 12px;
+        Icon {
+            y: (parent.height - self.height) / 2;
+            icon: root.icon;
+            color: root.current ? Theme.accent : ta.has-hover ? Theme.text : Theme.text-dim;
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: root.text;
+            font-size: 14px;
+            font-weight: root.current ? 600 : 500;
+            vertical-alignment: center;
+            overflow: elide;
+            color: root.current ? Theme.text : ta.has-hover ? Theme.text : Theme.text-dim;
+        }
+        Led {
+            y: (parent.height - self.height) / 2;
+            on: root.current;
+            opacity: root.current ? 1 : 0;
+            animate opacity { duration: 150ms; }
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// A choice among a few values, all visible: a well with the chosen value as a raised
+// key, its text lit.
+export component Segmented inherits Rectangle {
+    in property <[string]> labels;
+    in property <int> index;
+    in property <string> accessible-name;
+    callback chosen(int);
+
+    height: 38px;
+    min-width: 312px;
+    horizontal-stretch: 0;
+    border-radius: Theme.radius-small + 3px;
+    background: Theme.well;
+    border-width: 1px;
+    border-color: Theme.edge;
+    accessible-role: groupbox;
+    accessible-label: root.accessible-name;
+
+    // The well's shaded top edge, and the light below its bottom edge.
+    Rectangle {
+        x: 6px;
+        y: 1px;
+        width: parent.width - 12px;
+        height: 1px;
+        background: Theme.well-shade;
+    }
+    Rectangle {
+        x: 8px;
+        y: parent.height;
+        width: parent.width - 16px;
+        height: 1px;
+        background: Theme.groove-light;
+    }
+    HorizontalLayout {
+        padding: 3px;
+        spacing: 2px;
+        for label[i] in root.labels: key := Rectangle {
+            property <bool> picked: i == root.index;
+            horizontal-stretch: 1;
+            border-radius: Theme.radius-small;
+            background: self.picked ? Theme.key : item.has-hover ? Theme.key-hover : transparent;
+            border-width: self.picked ? 1px : 0px;
+            border-color: Theme.edge;
+            drop-shadow-color: self.picked ? Theme.shadow : transparent;
+            drop-shadow-offset-y: 1px;
+            drop-shadow-blur: 4px;
+            accessible-role: button;
+            accessible-label: label;
+            accessible-checked: self.picked;
+            accessible-action-default => { if !self.picked { root.chosen(i); } }
+            if key.picked: Bevel { x: 4px; width: key.width - 8px; }
+            Text {
+                text: label;
+                font-size: 13px;
+                font-weight: parent.picked ? 600 : 500;
+                color: parent.picked ? Theme.accent : item.has-hover ? Theme.text : Theme.text-dim;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            item := TouchArea {
+                mouse-cursor: parent.picked ? default : pointer;
+                clicked => { if !parent.picked { root.chosen(i); } }
+            }
+        }
+    }
+}
+
+// A raised panel holding a group of settings, its title engraved over a groove.
+export component Card inherits Rectangle {
+    in property <string> title;
+    background: Theme.panel;
+    border-radius: Theme.radius;
+    border-width: 1px;
+    border-color: Theme.edge;
+    drop-shadow-color: Theme.shadow;
+    drop-shadow-offset-y: 3px;
+    drop-shadow-blur: 10px;
+    Bevel { x: 8px; width: root.width - 16px; }
+    VerticalLayout {
+        padding: 20px;
+        padding-top: 14px;
+        spacing: 14px;
+        VerticalLayout {
+            spacing: 10px;
+            Text {
+                text: root.title;
+                font-size: 12px;
+                font-weight: 600;
+                letter-spacing: 0.4px;
+                color: Theme.text-dim;
+            }
+            Groove { }
+        }
+        @children
+    }
+}
+
+// One setting: its name and a note on the left, the control on the right.
+export component Row inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> note;
+    spacing: 24px;
+    alignment: space-between;
+    VerticalLayout {
+        alignment: center;
+        spacing: 4px;
+        horizontal-stretch: 1;
+        Text {
+            text: root.title;
+            font-size: 14px;
+            font-weight: 500;
+            color: Theme.text;
+            overflow: elide;
+        }
+        if root.note != "": Text {
+            text: root.note;
+            font-size: 12.5px;
+            color: Theme.text-dim;
+            wrap: word-wrap;
+        }
+    }
+    @children
+}

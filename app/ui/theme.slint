@@ -1,0 +1,77 @@
+// Colours, fonts and sizes: a sober interface with depth, like the front panel of
+// an audio plug-in. Panels are lit from above (a gradient, a highlight on their top
+// edge, a shadow under them); wells are sunk into the panel (darker at the top, a
+// highlight on their bottom edge). One warm accent, the colour of a lamp, lights what
+// is selected or active. Dark or light, the same design with other values.
+
+import { Palette } from "std-widgets.slint";
+
+import "fonts/Inter-Regular.ttf";
+import "fonts/Inter-Medium.ttf";
+import "fonts/Inter-SemiBold.ttf";
+
+export global Theme {
+    // 0: follow the system, 1: dark, 2: light (the order of the choice in Settings).
+    in-out property <int> mode: 0;
+    // Dark unless light is chosen, or the system is known to be light.
+    out property <bool> dark: root.mode == 1 || (root.mode == 0 && Palette.color-scheme != ColorScheme.light);
+
+    // The window's backdrop, and the panels standing on it.
+    out property <brush> backdrop: root.dark
+        ? @linear-gradient(180deg, #16181b 0%, #0d0e10 100%)
+        : @linear-gradient(180deg, #ecece8 0%, #dcdcd6 100%);
+    out property <brush> sidebar: root.dark
+        ? @linear-gradient(90deg, #1f2226 0%, #1a1c20 100%)
+        : @linear-gradient(90deg, #f3f3f0 0%, #e9e9e4 100%);
+    out property <brush> header: root.dark
+        ? @linear-gradient(180deg, #1d2024 0%, #15171a 100%)
+        : @linear-gradient(180deg, #f8f8f6 0%, #e8e8e3 100%);
+    out property <brush> panel: root.dark
+        ? @linear-gradient(180deg, #25292e 0%, #1b1e22 100%)
+        : @linear-gradient(180deg, #ffffff 0%, #f1f1ed 100%);
+    // The dark outline of a panel, the light on its top edge, the shadow it casts.
+    out property <color> edge: root.dark ? #08090b : #c6c6be;
+    out property <color> highlight: root.dark ? #ffffff17 : #ffffff;
+    out property <color> shadow: root.dark ? #000000b0 : #0000002e;
+    // A groove cut into a panel: a dark line over a light one.
+    out property <color> groove: root.dark ? #08090b : #c9c9c1;
+    out property <color> groove-light: root.dark ? #ffffff0d : #ffffffcc;
+
+    // A well sunk into a panel, and the shade of its top inner edge.
+    out property <brush> well: root.dark
+        ? @linear-gradient(180deg, #0a0b0d 0%, #131518 100%)
+        : @linear-gradient(180deg, #d6d6cf 0%, #e4e4de 100%);
+    out property <color> well-shade: root.dark ? #000000c0 : #00000024;
+
+    // Raised keys (the chosen value of a choice, buttons)
+    out property <brush> key: root.dark
+        ? @linear-gradient(180deg, #3b4047 0%, #2a2e34 100%)
+        : @linear-gradient(180deg, #ffffff 0%, #ecece7 100%);
+    out property <brush> key-hover: root.dark
+        ? @linear-gradient(180deg, #20232780 0%, #1b1d2080 100%)
+        : @linear-gradient(180deg, #ffffff80 0%, #f4f4f080 100%);
+
+    // Text
+    out property <color> text: root.dark ? #e4e6e9 : #1c1e21;
+    out property <color> text-dim: root.dark ? #979da5 : #5a5f66;
+    out property <color> text-off: root.dark ? #636970 : #92969c;
+    // Text engraved in a light panel, or embossed on a dark one.
+    out property <color> emboss: root.dark ? #00000099 : #ffffffcc;
+
+    // Accent: a warm lamp light, and its glow
+    out property <color> accent: root.dark ? #f6b84a : #a46a00;
+    out property <color> accent-glow: root.dark ? #f6b84a90 : #f6b84a70;
+    out property <color> accent-soft: root.dark ? #f6b84a1a : #a46a0014;
+
+    // Indicator lamps
+    out property <color> lamp: #f6b84a;
+    out property <color> ok: #5fd38a;
+    out property <color> idle: root.dark ? #4a4f56 : #b3b6ba;
+    out property <color> error: #ec6a5b;
+
+    out property <string> font: "Inter";
+
+    out property <length> radius: 10px;
+    out property <length> radius-small: 7px;
+    out property <length> touch: 40px;
+}

@@ -1,0 +1,86 @@
+<!--
+  LightDeck installer (WiX Toolset v5): packaging/windows/build.ps1 builds it.
+  Installs for all users in Program Files by default (or for the current user only,
+  with MSIINSTALLPERUSER=1), a Start menu shortcut, an optional desktop shortcut, and an
+  entry in Apps & features. The upgrade code never changes: a newer version replaces
+  the installed one, closing the running program first.
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
+     xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui"
+     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+  <Package Name="LightDeck"
+           Manufacturer="Zovelik"
+           Version="$(var.Version)"
+           UpgradeCode="4305ED8B-F8DA-4640-A1B2-85D86E284ACF"
+           Scope="perUserOrMachine"
+           Compressed="yes">
+    <SummaryInformation Description="LightDeck, controller for Philips Hue lights" Manufacturer="Zovelik" />
+    <MajorUpgrade AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="Une version plus récente de LightDeck est déjà installée." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <!-- The id keeps the file's extension: the installer stores the icon under this
+         name for the Start menu shortcut, and without ".ico" Windows cannot read it
+         (a blank icon). -->
+    <Icon Id="AppIcon.ico" SourceFile="$(var.Assets)\icon\lightdeck.ico" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon.ico" />
+    <Property Id="ARPCOMMENTS" Value="Contrôle des lumières Philips Hue sur le réseau local" />
+
+    <!-- The program must not be running while its files are replaced or removed. It is
+         found by its name, so only an upgrade or a removal closes it (a first install
+         leaves alone a copy that runs from elsewhere). -->
+    <util:CloseApplication Id="CloseApp" Target="lightdeck.exe" CloseMessage="yes"
+                           TerminateProcess="1" Timeout="3" RebootPrompt="no"
+                           Condition="WIX_UPGRADE_DETECTED OR (REMOVE~=&quot;ALL&quot;)" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="LightDeck">
+        <Directory Id="LicensesFolder" Name="licenses" />
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder" />
+    <StandardDirectory Id="DesktopFolder" />
+
+    <ComponentGroup Id="Program" Directory="INSTALLFOLDER">
+      <Component Id="MainExe" Guid="898566F0-7FA5-4942-AD06-D8AEAF96BF67">
+        <File Id="MainExeFile" Source="$(var.Bin)\lightdeck.exe" KeyPath="yes">
+          <Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder" Name="LightDeck"
+                    Description="Contrôle des lumières Philips Hue sur le réseau local"
+                    WorkingDirectory="INSTALLFOLDER" Icon="AppIcon.ico" Advertise="yes" />
+        </File>
+      </Component>
+      <Component Id="Readme" Guid="040D9EEB-BDAA-40A1-991C-20985AD8DE18">
+        <File Source="$(var.Root)\README.md" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <ComponentGroup Id="Licenses" Directory="LicensesFolder">
+      <Component Id="LicenseFiles" Guid="5BA89092-CD15-4EFF-BEBD-BD275E82854C">
+        <File Source="$(var.Root)\LICENSE-MIT" KeyPath="yes" />
+        <File Source="$(var.Root)\LICENSE-APACHE" />
+        <File Source="$(var.Root)\THIRD-PARTY-NOTICES.md" />
+        <File Source="$(var.Root)\app\ui\fonts\OFL-Inter.txt" />
+      </Component>
+    </ComponentGroup>
+
+    <Component Id="DesktopShortcut" Directory="DesktopFolder" Guid="8911569B-3DDA-4203-881E-6B1C17FFE825">
+      <Shortcut Id="DesktopShortcutLink" Name="LightDeck" Target="[INSTALLFOLDER]lightdeck.exe"
+                WorkingDirectory="INSTALLFOLDER" Icon="AppIcon.ico" />
+      <RegistryValue Root="HKCU" Key="Software\Zovelik\LightDeck" Name="DesktopShortcut"
+                     Type="integer" Value="1" KeyPath="yes" />
+    </Component>
+
+    <Feature Id="Main" Title="LightDeck" Description="Le programme."
+             AllowAbsent="no" ConfigurableDirectory="INSTALLFOLDER">
+      <ComponentGroupRef Id="Program" />
+      <ComponentGroupRef Id="Licenses" />
+    </Feature>
+    <Feature Id="Desktop" Title="Raccourci sur le Bureau" Level="2"
+             Description="Une icône LightDeck sur le Bureau.">
+      <ComponentRef Id="DesktopShortcut" />
+    </Feature>
+
+    <WixVariable Id="WixUILicenseRtf" Value="$(var.Root)\packaging\windows\License.rtf" />
+    <ui:WixUI Id="WixUI_FeatureTree" />
+  </Package>
+</Wix>

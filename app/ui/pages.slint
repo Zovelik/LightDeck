@@ -1,0 +1,187 @@
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+import { Card, Icon, Led, Row, Segmented } from "widgets.slint";
+
+// The application's own settings, shared with the Rust side.
+export global Prefs {
+    // Index in [Automatique, Français, English].
+    in-out property <int> language: 0;
+    // Index in [Automatique, Sombre, Clair]; drives Theme.mode.
+    in-out property <int> theme: 0;
+    in property <string> version;
+    callback set-language(int);
+    callback set-theme(int);
+}
+
+// A screen with nothing to show yet: what will be here, and why it is empty.
+export component EmptyPage inherits Rectangle {
+    in property <string> icon;
+    in property <string> title;
+    in property <string> text;
+
+    VerticalLayout {
+        alignment: center;
+        padding: 32px;
+        HorizontalLayout {
+            alignment: center;
+            VerticalLayout {
+                width: min(440px, root.width - 64px);
+                spacing: 14px;
+                HorizontalLayout {
+                    alignment: center;
+                    // A raised disc, its icon lit from within.
+                    Rectangle {
+                        width: 72px;
+                        height: 72px;
+                        border-radius: 36px;
+                        background: Theme.panel;
+                        border-width: 1px;
+                        border-color: Theme.edge;
+                        drop-shadow-color: Theme.shadow;
+                        drop-shadow-offset-y: 4px;
+                        drop-shadow-blur: 14px;
+                        Rectangle {
+                            width: 52px;
+                            height: 52px;
+                            border-radius: 26px;
+                            background: Theme.well;
+                            border-width: 1px;
+                            border-color: Theme.edge;
+                            Rectangle {
+                                width: 48px;
+                                height: 48px;
+                                border-radius: 24px;
+                                background: @radial-gradient(circle, Theme.accent-glow 0%, transparent 100%);
+                            }
+                            Icon {
+                                icon: root.icon;
+                                size: 26px;
+                                color: Theme.accent;
+                            }
+                        }
+                    }
+                }
+                Text {
+                    text: root.title;
+                    font-size: 19px;
+                    font-weight: 600;
+                    color: Theme.text;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+                Text {
+                    text: root.text;
+                    font-size: 14px;
+                    color: Theme.text-dim;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    padding-top: 6px;
+                    // A small well with its lamp off: nothing connected.
+                    Rectangle {
+                        height: 30px;
+                        border-radius: 15px;
+                        background: Theme.well;
+                        border-width: 1px;
+                        border-color: Theme.edge;
+                        Rectangle {
+                            x: 10px;
+                            y: 1px;
+                            width: parent.width - 20px;
+                            height: 1px;
+                            background: Theme.well-shade;
+                        }
+                        HorizontalLayout {
+                            padding-left: 12px;
+                            padding-right: 14px;
+                            spacing: 9px;
+                            alignment: center;
+                            Led {
+                                y: (parent.height - self.height) / 2;
+                                on: false;
+                            }
+                            Text {
+                                text: @tr("Aucun bridge connecté");
+                                font-size: 12.5px;
+                                color: Theme.text-dim;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component SettingsPage inherits Rectangle {
+    // The page scrolls inside the window: it never sets the window's size.
+    Flickable {
+        min-width: 0px;
+        min-height: 0px;
+        preferred-width: 0px;
+        preferred-height: 0px;
+        max-width: 100000px;
+        max-height: 100000px;
+        interactive: false;
+        mouse-drag-pan-enabled: false;
+        viewport-width: self.width;
+        viewport-height: max(self.height, content.preferred-height);
+        content := VerticalLayout {
+            x: 0px;
+            y: 0px;
+            width: root.width;
+            padding-left: 32px;
+            padding-right: 32px;
+            padding-bottom: 32px;
+            spacing: 16px;
+            alignment: start;
+            Card {
+                title: @tr("Apparence");
+                Row {
+                    title: @tr("Thème");
+                    note: @tr("Automatique suit le réglage du système");
+                    Segmented {
+                        labels: [@tr("Automatique"), @tr("Sombre"), @tr("Clair")];
+                        index: Prefs.theme;
+                        accessible-name: @tr("Thème");
+                        chosen(i) => { Prefs.set-theme(i); }
+                    }
+                }
+            }
+            Card {
+                title: @tr("Langue");
+                Row {
+                    title: @tr("Langue de l'interface");
+                    note: @tr("Automatique suit la langue du système");
+                    Segmented {
+                        // Each language by its own name, so it can be found whatever is shown.
+                        labels: [@tr("Automatique"), "Français", "English"];
+                        index: Prefs.language;
+                        accessible-name: @tr("Langue de l'interface");
+                        chosen(i) => { Prefs.set-language(i); }
+                    }
+                }
+            }
+            Card {
+                title: @tr("À propos");
+                Row {
+                    title: @tr("LightDeck {}", Prefs.version);
+                    note: @tr("Contrôle des lumières Philips Hue sur le réseau local, sans compte ni cloud.");
+                }
+                Row {
+                    title: @tr("Licence");
+                    note: @tr("Logiciel libre, sous licence MIT ou Apache 2.0, au choix.");
+                }
+                Text {
+                    text: @tr("LightDeck est un projet indépendant, non affilié à Signify. Philips et Hue sont des marques de Signify.");
+                    font-size: 12.5px;
+                    color: Theme.text-off;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+}
