@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <!-- LightDeck: three faders on a dark plate, each lit in the colour of a lamp. Small sizes: no glow, thicker strokes. -->
+  <defs>
+    <linearGradient id="plate" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#30343b"/>
+      <stop offset="1" stop-color="#111316"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="54" fill="url(#plate)"/>
+  <rect x="9" y="9" width="238" height="238" rx="53" fill="none" stroke="#ffffff" stroke-opacity="0.09" stroke-width="2"/>
+  <line x1="84" y1="56" x2="84" y2="200" stroke="#41464f" stroke-width="14" stroke-linecap="round"/>
+  <line x1="84" y1="150" x2="84" y2="200" stroke="#ffb547" stroke-width="14" stroke-linecap="round"/>
+  <circle cx="84" cy="150" r="22" fill="#ffb547"/>
+  <line x1="128" y1="56" x2="128" y2="200" stroke="#41464f" stroke-width="14" stroke-linecap="round"/>
+  <line x1="128" y1="92" x2="128" y2="200" stroke="#ff7d66" stroke-width="14" stroke-linecap="round"/>
+  <circle cx="128" cy="92" r="22" fill="#ff7d66"/>
+  <line x1="172" y1="56" x2="172" y2="200" stroke="#41464f" stroke-width="14" stroke-linecap="round"/>
+  <line x1="172" y1="124" x2="172" y2="200" stroke="#86a9ff" stroke-width="14" stroke-linecap="round"/>
+  <circle cx="172" cy="124" r="22" fill="#86a9ff"/>
+</svg>

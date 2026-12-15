@@ -1,0 +1,140 @@
+// The main window: the sidebar of pages on the left, the current page on the right.
+
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+import { NavItem, StatusDot } from "widgets.slint";
+import { EmptyPage, Prefs, SettingsPage } from "pages.slint";
+
+export { Prefs, Theme }
+
+export component AppWindow inherits Window {
+    title: "LightDeck";
+    icon: @image-url("../../assets/icon/png/256.png");
+    preferred-width: 1180px;
+    preferred-height: 760px;
+    min-width: 880px;
+    min-height: 560px;
+    default-font-family: Theme.font;
+    background: Theme.window;
+
+    // 0 rooms, 1 zones, 2 scenes, 3 automations, 4 devices, 5 settings.
+    in-out property <int> page: 0;
+
+    property <[string]> titles: [
+        @tr("Pièces"),
+        @tr("Zones"),
+        @tr("Scènes"),
+        @tr("Automatisations"),
+        @tr("Appareils"),
+        @tr("Réglages")
+    ];
+    property <[string]> icons: [Icons.rooms, Icons.zones, Icons.scenes, Icons.automations, Icons.devices];
+
+
+    HorizontalLayout {
+        // Sidebar
+        Rectangle {
+            width: 236px;
+            background: Theme.sidebar;
+            VerticalLayout {
+                padding: 14px;
+                padding-top: 18px;
+                spacing: 4px;
+                HorizontalLayout {
+                    padding-left: 8px;
+                    padding-bottom: 18px;
+                    spacing: 10px;
+                    alignment: start;
+                    Image {
+                        width: 28px;
+                        height: 28px;
+                        source: @image-url("../../assets/icon/png/64.png");
+                    }
+                    Text {
+                        text: "LightDeck";
+                        font-size: 17px;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                        color: Theme.text;
+                    }
+                }
+                for title[i] in [root.titles[0], root.titles[1], root.titles[2], root.titles[3], root.titles[4]]: NavItem {
+                    text: title;
+                    icon: root.icons[i];
+                    current: root.page == i;
+                    clicked => { root.page = i; }
+                }
+                Rectangle { vertical-stretch: 1; }
+                NavItem {
+                    text: root.titles[5];
+                    icon: Icons.settings;
+                    current: root.page == 5;
+                    clicked => { root.page = 5; }
+                }
+                Rectangle {
+                    height: 1px;
+                    background: Theme.line;
+                }
+                HorizontalLayout {
+                    height: 36px;
+                    padding-left: 14px;
+                    spacing: 10px;
+                    alignment: start;
+                    StatusDot {
+                        y: (parent.height - self.height) / 2;
+                    }
+                    Text {
+                        text: @tr("Aucun bridge");
+                        font-size: 12.5px;
+                        color: Theme.text-dim;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                }
+            }
+        }
+        Rectangle {
+            width: 1px;
+            background: Theme.line;
+        }
+        // The current page under its title
+        VerticalLayout {
+            horizontal-stretch: 1;
+            HorizontalLayout {
+                height: 84px;
+                padding-left: 32px;
+                padding-right: 32px;
+                Text {
+                    text: root.titles[root.page];
+                    font-size: 24px;
+                    font-weight: 600;
+                    color: Theme.text;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    accessible-role: text;
+                }
+            }
+            Rectangle {
+                vertical-stretch: 1;
+                if root.page < 5: EmptyPage {
+                    icon: root.icons[root.page];
+                    title: [
+                        @tr("Aucune pièce pour l'instant"),
+                        @tr("Aucune zone pour l'instant"),
+                        @tr("Aucune scène pour l'instant"),
+                        @tr("Aucune automatisation pour l'instant"),
+                        @tr("Aucun appareil pour l'instant")
+                    ][root.page];
+                    text: [
+                        @tr("Les pièces de votre bridge Hue s'afficheront ici, avec leurs lumières et leurs scènes favorites."),
+                        @tr("Les zones regroupent des lumières de plusieurs pièces, par exemple tout un étage."),
+                        @tr("Créez des ambiances lumineuses et rappelez-les en un clic. Elles sont enregistrées dans le bridge."),
+                        @tr("Réveil, coucher, minuteries et capteurs de mouvement : les automatisations du bridge se gèrent ici."),
+                        @tr("Lampes, interrupteurs et capteurs du bridge, et l'appairage de nouveaux appareils.")
+                    ][root.page];
+                }
+                if root.page == 5: SettingsPage { }
+            }
+        }
+    }
+}

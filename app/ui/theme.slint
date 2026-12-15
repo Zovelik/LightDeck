@@ -1,0 +1,45 @@
+// Colours, fonts and sizes: a sober interface, dark or light, with one warm accent
+// (the colour of a lamp) for what is selected or active.
+
+import { Palette } from "std-widgets.slint";
+
+import "fonts/Inter-Regular.ttf";
+import "fonts/Inter-Medium.ttf";
+import "fonts/Inter-SemiBold.ttf";
+
+export global Theme {
+    // 0: follow the system, 1: dark, 2: light (the order of the choice in Settings).
+    in-out property <int> mode: 0;
+    // Dark unless light is chosen, or the system is known to be light.
+    out property <bool> dark: root.mode == 1 || (root.mode == 0 && Palette.color-scheme != ColorScheme.light);
+
+    // Surfaces
+    out property <color> window: root.dark ? #101215 : #f4f4f2;
+    out property <color> sidebar: root.dark ? #15171b : #ebebe7;
+    out property <color> surface: root.dark ? #1a1d22 : #ffffff;
+    out property <color> raised: root.dark ? #2b3038 : #ffffff;
+    out property <color> hover: root.dark ? #20242a : #e2e2dd;
+    out property <color> selected: root.dark ? #252a31 : #dcdcd6;
+    out property <color> line: root.dark ? #262a31 : #dcdcd6;
+    out property <color> well: root.dark ? #121418 : #e6e6e1;
+
+    // Text
+    out property <color> text: root.dark ? #e7e9ec : #1c1e21;
+    out property <color> text-dim: root.dark ? #9aa0a8 : #5c6168;
+    out property <color> text-off: root.dark ? #646a72 : #9a9ea4;
+
+    // Accent: a warm lamp light
+    out property <color> accent: root.dark ? #f4b748 : #9a6400;
+    out property <color> accent-soft: root.dark ? #f4b7481f : #9a64001a;
+
+    // States
+    out property <color> ok: root.dark ? #5fcf8a : #1f8a4c;
+    out property <color> idle: root.dark ? #6b7179 : #9a9ea4;
+    out property <color> error: root.dark ? #ec6a5b : #b93a2c;
+
+    out property <string> font: "Inter";
+
+    out property <length> radius: 10px;
+    out property <length> radius-small: 7px;
+    out property <length> touch: 40px;
+}

@@ -1,0 +1,140 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: LightDeck\n"
+"Language: \n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+#: app/ui/app.slint:24
+msgid "Pièces"
+msgstr ""
+
+#: app/ui/app.slint:25
+msgid "Zones"
+msgstr ""
+
+#: app/ui/app.slint:26
+msgid "Scènes"
+msgstr ""
+
+#: app/ui/app.slint:27
+msgid "Automatisations"
+msgstr ""
+
+#: app/ui/app.slint:28
+msgid "Appareils"
+msgstr ""
+
+#: app/ui/app.slint:29
+msgid "Réglages"
+msgstr ""
+
+#: app/ui/app.slint:87
+msgid "Aucun bridge"
+msgstr ""
+
+#: app/ui/app.slint:122
+msgid "Aucune pièce pour l'instant"
+msgstr ""
+
+#: app/ui/app.slint:123
+msgid "Aucune zone pour l'instant"
+msgstr ""
+
+#: app/ui/app.slint:124
+msgid "Aucune scène pour l'instant"
+msgstr ""
+
+#: app/ui/app.slint:125
+msgid "Aucune automatisation pour l'instant"
+msgstr ""
+
+#: app/ui/app.slint:126
+msgid "Aucun appareil pour l'instant"
+msgstr ""
+
+#: app/ui/app.slint:129
+msgid "Les pièces de votre bridge Hue s'afficheront ici, avec leurs lumières et leurs scènes favorites."
+msgstr ""
+
+#: app/ui/app.slint:130
+msgid "Les zones regroupent des lumières de plusieurs pièces, par exemple tout un étage."
+msgstr ""
+
+#: app/ui/app.slint:131
+msgid "Créez des ambiances lumineuses et rappelez-les en un clic. Elles sont enregistrées dans le bridge."
+msgstr ""
+
+#: app/ui/app.slint:132
+msgid "Réveil, coucher, minuteries et capteurs de mouvement : les automatisations du bridge se gèrent ici."
+msgstr ""
+
+#: app/ui/app.slint:133
+msgid "Lampes, interrupteurs et capteurs du bridge, et l'appairage de nouveaux appareils."
+msgstr ""
+
+#: app/ui/pages.slint:76
+msgid "Aucun bridge connecté"
+msgstr ""
+
+#: app/ui/pages.slint:109
+msgid "Apparence"
+msgstr ""
+
+#: app/ui/pages.slint:111 app/ui/pages.slint:116
+msgid "Thème"
+msgstr ""
+
+#: app/ui/pages.slint:112
+msgid "Automatique suit le réglage du système"
+msgstr ""
+
+#: app/ui/pages.slint:114 app/ui/pages.slint:128
+msgid "Automatique"
+msgstr ""
+
+#: app/ui/pages.slint:114
+msgid "Sombre"
+msgstr ""
+
+#: app/ui/pages.slint:114
+msgid "Clair"
+msgstr ""
+
+#: app/ui/pages.slint:122
+msgid "Langue"
+msgstr ""
+
+#: app/ui/pages.slint:124 app/ui/pages.slint:130
+msgid "Langue de l'interface"
+msgstr ""
+
+#: app/ui/pages.slint:125
+msgid "Automatique suit la langue du système"
+msgstr ""
+
+#: app/ui/pages.slint:136
+msgid "À propos"
+msgstr ""
+
+#: app/ui/pages.slint:138
+msgid "LightDeck {}"
+msgstr ""
+
+#: app/ui/pages.slint:139
+msgid "Contrôle des lumières Philips Hue sur le réseau local, sans compte ni cloud."
+msgstr ""
+
+#: app/ui/pages.slint:142
+msgid "Licence"
+msgstr ""
+
+#: app/ui/pages.slint:143
+msgid "Logiciel libre, sous licence MIT ou Apache 2.0, au choix."
+msgstr ""
+
+#: app/ui/pages.slint:146
+msgid "LightDeck est un projet indépendant, non affilié à Signify. Philips et Hue sont des marques de Signify."
+msgstr ""
