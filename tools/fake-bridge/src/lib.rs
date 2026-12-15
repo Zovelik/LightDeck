@@ -498,8 +498,34 @@ async fn change(
                     let target = a["target"]["rid"].as_str().unwrap_or_default();
                     events.extend(change_light(&mut m.resources, target, &a["action"]));
                 }
-                m.resources[pos]["status"] = json!({"active": "static"});
+                let active = if body.pointer("/recall/action") == Some(&json!("dynamic_palette")) {
+                    "dynamic_palette"
+                } else {
+                    "static"
+                };
+                // Recalling one scene ends the others of the same room or zone.
+                let group = m.resources[pos]["group"]["rid"].clone();
+                for r in m.resources.iter_mut() {
+                    if r["type"] == "scene" && r["group"]["rid"] == group && r["id"] != id.as_str()
+                    {
+                        r["status"] = json!({"active": "inactive"});
+                        events.push(json!({"id": r["id"], "type": "scene", "status": {"active": "inactive"}}));
+                    }
+                }
+                m.resources[pos]["status"] = json!({"active": active});
+                events.push(json!({"id": id, "type": "scene", "status": {"active": active}}));
             }
+            "smart_scene" if body.pointer("/recall/action").is_some() => {
+                let state = if body.pointer("/recall/action") == Some(&json!("deactivate")) {
+                    "inactive"
+                } else {
+                    "active"
+                };
+                m.resources[pos]["state"] = json!(state);
+                events.push(json!({"id": id, "type": "smart_scene", "state": state}));
+            }
+            // The lamp blinks; nothing to keep.
+            "device" if body.get("identify").is_some() => {}
             "zigbee_device_discovery"
                 if body.pointer("/action/action_type") == Some(&json!("search")) =>
             {
@@ -515,7 +541,9 @@ async fn change(
                 merge(&mut m.resources[pos], &patch);
             }
         }
-        if rtype != "light" {
+        // An action (recall, identify) changes no field of its own.
+        let recall = body.get("recall").is_some() || body.get("identify").is_some();
+        if rtype != "light" && !recall {
             let mut own = body.clone();
             own["id"] = json!(id);
             own["type"] = json!(rtype);
@@ -643,14 +671,35 @@ async fn remove(
         if m.resources.len() == before {
             return not_found();
         }
-        // A room's or zone's grouped_light goes with it.
+        // A room's or zone's grouped_light goes with it; a device's services too.
         m.resources.retain(|r| {
-            let owned = r["type"] == "grouped_light" && r["owner"]["rid"] == id.as_str();
+            let owned = r["owner"]["rid"] == id.as_str()
+                && (r["type"] == "grouped_light" || rtype == "device");
             if owned {
-                gone.push(json!({"id": r["id"], "type": "grouped_light"}));
+                gone.push(json!({"id": r["id"], "type": r["type"]}));
             }
             !owned
         });
+        // A device leaves its room, a light its zones.
+        let services: Vec<Value> = gone.iter().map(|g| g["id"].clone()).collect();
+        let mut changed = Vec::new();
+        for r in m.resources.iter_mut() {
+            if !matches!(r["type"].as_str(), Some("room" | "zone")) {
+                continue;
+            }
+            let (rid, rt) = (r["id"].clone(), r["type"].clone());
+            if let Some(children) = r["children"].as_array_mut() {
+                let before = children.len();
+                children.retain(|c| !services.contains(&c["rid"]));
+                if children.len() != before {
+                    changed.push(json!({"id": rid, "type": rt, "children": children.clone()}));
+                }
+            }
+        }
+        if !changed.is_empty() {
+            drop(m);
+            app.publish("update", changed);
+        }
     }
     app.publish("delete", gone);
     clip(
@@ -712,7 +761,8 @@ mod tests {
         assert_eq!(count("light"), 5);
         assert_eq!(count("room"), 2);
         assert_eq!(count("zone"), 1);
-        assert_eq!(count("scene"), 3);
+        assert_eq!(count("scene"), 4);
+        assert_eq!(count("smart_scene"), 1);
         let living = r
             .iter()
             .find(|x| x["metadata"]["name"] == "Living room")

@@ -1,5 +1,5 @@
-//! The rooms, zones and lights in the window: what the link reports ([`Home`]) shown in
-//! the `Home` global, and the window's commands sent to the link.
+//! The rooms, zones, lights, scenes and devices in the window: what the link reports
+//! ([`Home`]) shown in the `Home` global, and the window's commands sent to the link.
 //!
 //! The lists are updated in place, row by row, so a slider being dragged is never
 //! rebuilt under the pointer by a change arriving meanwhile.
@@ -14,9 +14,9 @@ use slint::{
     ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, VecModel,
 };
 
-use crate::home::{GroupView, Home, LightView};
+use crate::home::{DeviceView, GroupView, Home, Kind, LightView, SceneView};
 use crate::link::{self, Cmd, Notice};
-use crate::{AppWindow, GroupItem, LightItem, Tint};
+use crate::{AppWindow, DeviceItem, GroupItem, LightItem, SceneItem, SceneLightItem, Tint};
 
 /// How many recent colours are kept.
 const RECENT: usize = 8;
@@ -32,6 +32,26 @@ thread_local! {
     static PICKED: RefCell<HashMap<String, [u8; 3]>> = RefCell::default();
     /// The wheels drawn, by gamut.
     static WHEELS: RefCell<Vec<([u64; 6], Image)>> = const { RefCell::new(Vec::new()) };
+    /// The favourite scenes, kept in the settings.
+    static FAVOURITES: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+}
+
+/// The favourite scenes, from the settings.
+pub fn set_favourites(ids: Vec<String>) {
+    FAVOURITES.with(|f| *f.borrow_mut() = ids);
+}
+
+fn favourite(id: &str) -> bool {
+    FAVOURITES.with(|f| f.borrow().iter().any(|x| x == id))
+}
+
+/// Shows again what the link reported last (after a change of the favourites).
+pub fn refresh(ui: &AppWindow) {
+    LAST.with(|h| {
+        let home = h.borrow();
+        show_lists(ui, &home);
+        show_open(ui, &home);
+    });
 }
 
 /// The window's commands for the lights, rooms and zones, to the link.
@@ -110,12 +130,72 @@ pub fn wire(ui: &AppWindow, handle: link::Handle) {
             to: to.into(),
         })
     });
+    let s = send.clone();
     g.on_leave_zone(move |zone, light| {
-        send(Cmd::LeaveZone {
+        s(Cmd::LeaveZone {
             zone: zone.into(),
             light: light.into(),
         })
     });
+    let s = send.clone();
+    g.on_recall(move |scene, dynamic| {
+        s(Cmd::Recall {
+            scene: scene.into(),
+            dynamic,
+        })
+    });
+    let s = send.clone();
+    g.on_recall_smart(move |id| s(Cmd::RecallSmart(id.into())));
+    let s = send.clone();
+    g.on_capture(move |group, name| {
+        s(Cmd::Capture {
+            group: group.into(),
+            name: name.into(),
+        })
+    });
+    let s = send.clone();
+    g.on_recapture(move |scene| s(Cmd::Recapture(scene.into())));
+    let s = send.clone();
+    g.on_scene_light(move |scene, light, on, brightness| {
+        s(Cmd::SceneLight {
+            scene: scene.into(),
+            light: light.into(),
+            on,
+            brightness: f64::from(brightness),
+        })
+    });
+    let s = send.clone();
+    g.on_scene_speed(move |scene, v| s(Cmd::SceneSpeed(scene.into(), f64::from(v))));
+    let s = send.clone();
+    g.on_scene_brightness(move |scene, v| s(Cmd::SceneBrightness(scene.into(), f64::from(v))));
+    let s = send.clone();
+    g.on_palette_from_lights(move |scene| s(Cmd::PaletteFromLights(scene.into())));
+    let s = send.clone();
+    g.on_palette_remove(move |scene, i| {
+        s(Cmd::PaletteRemove(
+            scene.into(),
+            usize::try_from(i).unwrap_or(usize::MAX),
+        ))
+    });
+    let s = send.clone();
+    g.on_duplicate(move |scene, name| {
+        s(Cmd::Duplicate {
+            scene: scene.into(),
+            name: name.into(),
+        })
+    });
+    let s = send.clone();
+    g.on_search_devices(move |typed| s(Cmd::SearchDevices(typed.into())));
+    let s = send.clone();
+    g.on_identify(move |device| s(Cmd::Identify(device.into())));
+    let s = send.clone();
+    g.on_device_room(move |device, room| {
+        s(Cmd::DeviceRoom {
+            device: device.into(),
+            room: room.into(),
+        })
+    });
+    g.on_settled(move |device| send(Cmd::Settled(device.into())));
     g.on_opened({
         let weak = ui.as_weak();
         move || {
@@ -168,6 +248,22 @@ fn show_recent(ui: &AppWindow) {
 /// Shows what the link reports.
 pub fn show(ui: &AppWindow, home: &Home, notice: Notice, about: &str) {
     let g = ui.global::<crate::Home>();
+    show_lists(ui, home);
+    g.set_notice(match notice {
+        Notice::None => 0,
+        Notice::Refused => 1,
+        Notice::NoAnswer => 2,
+        Notice::NotConnected => 3,
+        Notice::BadSerial => 4,
+    });
+    g.set_notice_about(about.into());
+    LAST.with(|h| *h.borrow_mut() = home.clone());
+    show_open(ui, home);
+}
+
+/// The rooms, zones, scenes and devices.
+fn show_lists(ui: &AppWindow, home: &Home) {
+    let g = ui.global::<crate::Home>();
     let rooms: Vec<GroupItem> = home.rooms.iter().map(group_item).collect();
     if let Some(m) = sync(g.get_rooms(), rooms) {
         g.set_rooms(m);
@@ -176,15 +272,15 @@ pub fn show(ui: &AppWindow, home: &Home, notice: Notice, about: &str) {
     if let Some(m) = sync(g.get_zones(), zones) {
         g.set_zones(m);
     }
-    g.set_notice(match notice {
-        Notice::None => 0,
-        Notice::Refused => 1,
-        Notice::NoAnswer => 2,
-        Notice::NotConnected => 3,
-    });
-    g.set_notice_about(about.into());
-    LAST.with(|h| *h.borrow_mut() = home.clone());
-    show_open(ui, home);
+    let scenes: Vec<SceneItem> = home.scenes.iter().map(scene_item).collect();
+    if let Some(m) = sync(g.get_scenes(), scenes) {
+        g.set_scenes(m);
+    }
+    let devices: Vec<DeviceItem> = home.devices.iter().map(device_item).collect();
+    if let Some(m) = sync(g.get_devices(), devices) {
+        g.set_devices(m);
+    }
+    g.set_searching(home.searching);
 }
 
 /// The room or zone open and the light whose panel is open; closed when gone.
@@ -203,6 +299,49 @@ fn show_open(ui: &AppWindow, home: &Home) {
     }
     if let Some(grp) = group {
         g.set_group(group_item(grp));
+    }
+    // The scenes of the room or zone open, favourites first.
+    let mut scenes: Vec<SceneItem> = home
+        .scenes
+        .iter()
+        .filter(|s| group.is_some_and(|grp| grp.id == s.group))
+        .map(scene_item)
+        .collect();
+    scenes.sort_by_key(|s| !s.favourite);
+    if let Some(m) = sync(g.get_group_scenes(), scenes) {
+        g.set_group_scenes(m);
+    }
+
+    let open = g.get_open_scene();
+    let scene = home.scene(&open).filter(|s| !s.smart);
+    match scene {
+        Some(s) => g.set_scene(scene_item(s)),
+        None if !open.is_empty() => g.set_open_scene(SharedString::new()),
+        None => {}
+    }
+    let lights: Vec<SceneLightItem> = scene
+        .map(|s| {
+            s.lights
+                .iter()
+                .map(|l| SceneLightItem {
+                    light: l.light.as_str().into(),
+                    name: l.name.as_str().into(),
+                    on: l.on,
+                    brightness: l.brightness as f32,
+                    colour: colour(l.rgb),
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    if let Some(m) = sync(g.get_scene_lights(), lights) {
+        g.set_scene_lights(m);
+    }
+
+    let open = g.get_open_device();
+    match home.device(&open) {
+        Some(d) => g.set_device(device_item(d)),
+        None if !open.is_empty() => g.set_open_device(SharedString::new()),
+        None => {}
     }
 
     let open = g.get_open_light();
@@ -262,6 +401,59 @@ fn group_item(g: &GroupView) -> GroupItem {
             .min(i32::MAX as usize) as i32,
         tints: ModelRc::new(VecModel::from(tints)),
         pending: g.pending,
+    }
+}
+
+fn colours(c: &[Rgb]) -> ModelRc<slint::Color> {
+    ModelRc::new(VecModel::from(
+        c.iter().copied().map(colour).collect::<Vec<_>>(),
+    ))
+}
+
+fn scene_item(s: &SceneView) -> SceneItem {
+    SceneItem {
+        id: s.id.as_str().into(),
+        name: s.name.as_str().into(),
+        group: s.group.as_str().into(),
+        group_name: s.group_name.as_str().into(),
+        smart: s.smart,
+        active: s.active,
+        dynamic_active: s.dynamic_active,
+        colours: colours(&s.colours),
+        palette: colours(&s.palette),
+        speed: s.speed as f32,
+        palette_brightness: s.palette_brightness as f32,
+        favourite: favourite(&s.id),
+        pending: s.pending,
+    }
+}
+
+fn device_item(d: &DeviceView) -> DeviceItem {
+    DeviceItem {
+        id: d.id.as_str().into(),
+        name: d.name.as_str().into(),
+        kind: match d.kind {
+            Kind::Lamp => 0,
+            Kind::Switch => 1,
+            Kind::Sensor => 2,
+            Kind::Other => 3,
+        },
+        product: d.product.as_str().into(),
+        model: d.model_id.as_str().into(),
+        manufacturer: d.manufacturer.as_str().into(),
+        firmware: d.firmware.as_str().into(),
+        update: match d.update.as_str() {
+            "no_update" => 1,
+            "update_pending" | "ready_to_install" => 2,
+            "installing" => 3,
+            _ => 0,
+        },
+        battery: d.battery.map_or(-1, i32::from),
+        reachable: d.reachable,
+        room: d.room.as_str().into(),
+        room_name: d.room_name.as_str().into(),
+        new: d.new,
+        pending: d.pending,
     }
 }
 

@@ -89,12 +89,12 @@ fn shots() {
 
     let ui = AppWindow::new().unwrap();
     let state = demo();
-    let view = View {
+    let mut view = View {
         status: Status::Connected,
         bridge_name: "Hue Bridge".into(),
         lights: state.lights().len(),
         rooms: state.rooms().len(),
-        home: home::build(&state, &Intents::default()),
+        home: home::build(&state, &Intents::default(), &[]),
         ..View::default()
     };
     let living = view
@@ -111,6 +111,34 @@ fn shots() {
         .unwrap()
         .id
         .clone();
+    // A search running, one lamp just found.
+    view.home.searching = true;
+    let found = view
+        .home
+        .devices
+        .iter()
+        .position(|d| d.kind == home::Kind::Lamp)
+        .unwrap();
+    let mut new = view.home.devices.remove(found);
+    new.new = true;
+    let new_id = new.id.clone();
+    view.home.devices.insert(0, new);
+    let sunset = view
+        .home
+        .scenes
+        .iter()
+        .find(|s| s.name == "Sunset")
+        .unwrap()
+        .id
+        .clone();
+    let relax = view
+        .home
+        .scenes
+        .iter()
+        .find(|s| s.name == "Relax")
+        .unwrap()
+        .id
+        .clone();
     let (handle, _sent) = crate::link::recorder();
     crate::wire(&ui, handle);
     ui.show().unwrap();
@@ -123,6 +151,7 @@ fn shots() {
                 Config {
                     language: lang.into(),
                     theme: theme.into(),
+                    favourites: vec![relax.clone()],
                 },
                 |_| {},
             );
@@ -133,16 +162,22 @@ fn shots() {
                     size: slint::LogicalSize::new(w as f32, h as f32),
                 });
                 let g = ui.global::<Home>();
-                let screens: [(&str, i32, &str, &str); 4] = [
-                    ("rooms", 0, "", ""),
-                    ("zones", 1, "", ""),
-                    ("room", 0, living.id.as_str(), ""),
-                    ("colour", 0, living.id.as_str(), sofa.as_str()),
+                let screens: [(&str, i32, &str, &str, &str, &str); 8] = [
+                    ("rooms", 0, "", "", "", ""),
+                    ("zones", 1, "", "", "", ""),
+                    ("room", 0, living.id.as_str(), "", "", ""),
+                    ("colour", 0, living.id.as_str(), sofa.as_str(), "", ""),
+                    ("scenes", 2, "", "", "", ""),
+                    ("scene", 2, "", "", sunset.as_str(), ""),
+                    ("devices", 4, "", "", "", ""),
+                    ("device", 4, "", "", "", new_id.as_str()),
                 ];
-                for (name, page, group, light) in screens {
+                for (name, page, group, light, scene, device) in screens {
                     ui.set_page(page);
                     g.set_open_group(group.into());
                     g.set_open_light(light.into());
+                    g.set_open_scene(scene.into());
+                    g.set_open_device(device.into());
                     g.invoke_opened();
                     slint::platform::update_timers_and_animations();
                     let mut px = vec![Rgb8Pixel::default(); (w * h) as usize];
@@ -157,5 +192,5 @@ fn shots() {
             }
         }
     }
-    assert_eq!(n, 48);
+    assert_eq!(n, 96);
 }

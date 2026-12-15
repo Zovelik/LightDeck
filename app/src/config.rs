@@ -14,6 +14,8 @@ pub struct Config {
     pub language: String,
     /// Colours of the window: `auto` (the system's), `dark` or `light`.
     pub theme: String,
+    /// The favourite scenes (their ids on the bridge), shown first in their room.
+    pub favourites: Vec<String>,
 }
 
 impl Default for Config {
@@ -21,6 +23,7 @@ impl Default for Config {
         Self {
             language: "auto".into(),
             theme: "auto".into(),
+            favourites: Vec::new(),
         }
     }
 }
@@ -81,6 +84,7 @@ mod tests {
         let c = Config {
             language: "en".into(),
             theme: "light".into(),
+            favourites: vec!["a".into(), "b".into()],
         };
         let text = toml::to_string_pretty(&c).unwrap();
         assert_eq!(Config::parse(&text), c);

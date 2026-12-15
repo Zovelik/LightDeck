@@ -7,7 +7,9 @@ use std::time::{Duration, Instant};
 
 use hue::State;
 use hue::color::{self, Rgb};
-use hue::model::{Device, Gamut, Group, GroupedLight, Light, Xy, mirek_to_kelvin};
+use hue::model::{
+    Device, Gamut, Group, GroupedLight, Light, Scene, Xy, kelvin_to_mirek, mirek_to_kelvin,
+};
 use hue::state::merge;
 use serde_json::{Value, json};
 
@@ -19,16 +21,30 @@ pub const CONFIRM_WITHIN: Duration = Duration::from_secs(8);
 /// Where a command goes: the resource's type and id.
 pub type Target = (String, String);
 
-/// Everything the window shows of the rooms and zones.
+/// Everything the window shows of the rooms, zones, scenes and devices.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Home {
     pub rooms: Vec<GroupView>,
     pub zones: Vec<GroupView>,
+    /// Scenes and time-based scenes, by room or zone, then by name.
+    pub scenes: Vec<SceneView>,
+    /// New devices first, then by name; the bridge itself left out.
+    pub devices: Vec<DeviceView>,
+    /// The bridge is searching for new devices.
+    pub searching: bool,
 }
 
 impl Home {
     pub fn group(&self, id: &str) -> Option<&GroupView> {
         self.rooms.iter().chain(&self.zones).find(|g| g.id == id)
+    }
+
+    pub fn scene(&self, id: &str) -> Option<&SceneView> {
+        self.scenes.iter().find(|s| s.id == id)
+    }
+
+    pub fn device(&self, id: &str) -> Option<&DeviceView> {
+        self.devices.iter().find(|d| d.id == id)
     }
 
     pub fn light(&self, id: &str) -> Option<&LightView> {
@@ -108,11 +124,81 @@ impl Default for LightView {
     }
 }
 
+/// A scene, or a time-based scene.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SceneView {
+    pub id: String,
+    pub name: String,
+    /// Its room or zone.
+    pub group: String,
+    pub group_name: String,
+    /// A time-based scene (`smart_scene`): listed and recalled only.
+    pub smart: bool,
+    /// Shown now ("static", "dynamic_palette"; "active" for a time-based scene).
+    pub active: bool,
+    pub dynamic_active: bool,
+    /// The colours its lights take, for the screen.
+    pub colours: Vec<Rgb>,
+    /// Each light's setting in it.
+    pub lights: Vec<SceneLight>,
+    /// The colours of its dynamic palette; empty for a static scene.
+    pub palette: Vec<Rgb>,
+    /// How fast the palette drifts, 0 to 1.
+    pub speed: f64,
+    /// The palette's brightness, 0 to 100.
+    pub palette_brightness: f64,
+    pub pending: bool,
+}
+
+/// A light's setting in a scene.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SceneLight {
+    pub light: String,
+    pub name: String,
+    pub on: bool,
+    pub brightness: f64,
+    pub rgb: Rgb,
+}
+
+/// What a device is, for its symbol.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Kind {
+    Lamp,
+    Switch,
+    Sensor,
+    #[default]
+    Other,
+}
+
+/// A device of the bridge.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct DeviceView {
+    pub id: String,
+    pub name: String,
+    pub kind: Kind,
+    pub product: String,
+    pub model_id: String,
+    pub manufacturer: String,
+    pub firmware: String,
+    /// The firmware's state, as the bridge says ("no_update", "ready_to_install", ...);
+    /// empty when it does not say.
+    pub update: String,
+    pub battery: Option<u8>,
+    pub reachable: bool,
+    /// Its room, if any.
+    pub room: String,
+    pub room_name: String,
+    /// Joined during the last search, not settled yet.
+    pub new: bool,
+    pub pending: bool,
+}
+
 /// The colour shown for a lamp that says nothing of its colour: a warm white.
 const WARM: Rgb = Rgb::new(1.0, 0.78, 0.5);
 
-/// The window's view of a state (with the intents already laid over it).
-pub fn build(state: &State, intents: &Intents) -> Home {
+/// The window's view of a state (with the intents already laid over it). `new` are the
+/// devices that joined during the last search.
+pub fn build(state: &State, intents: &Intents, new: &[String]) -> Home {
     let group = |g: Group, zone: bool| -> Option<GroupView> {
         if intents.deleting.contains_key(&g.id) {
             return None;
@@ -176,18 +262,194 @@ pub fn build(state: &State, intents: &Intents) -> Home {
                 .filter_map(|g| group(g, true))
                 .collect(),
         ),
+        scenes: scenes(state, intents),
+        devices: devices(state, intents, new),
+        searching: state
+            .zigbee_device_discovery()
+            .is_some_and(|d| d.status == "active"),
     }
 }
 
+/// The colour a light's setting (in a scene or a palette) gives on the screen.
+fn rgb_of(action: &Value) -> Rgb {
+    if let Some(xy) = action.pointer("/color/xy")
+        && let (Some(x), Some(y)) = (xy["x"].as_f64(), xy["y"].as_f64())
+    {
+        return color::xy_to_rgb(Xy { x, y });
+    }
+    if let Some(m) = action
+        .pointer("/color_temperature/mirek")
+        .and_then(Value::as_u64)
+    {
+        return color::kelvin_to_rgb(mirek_to_kelvin(m.min(u64::from(u16::MAX)) as u16));
+    }
+    WARM
+}
+
+fn scenes(state: &State, intents: &Intents) -> Vec<SceneView> {
+    let group_name = |id: &str| state.name_of(id).unwrap_or_default();
+    let mut out: Vec<SceneView> = state
+        .scenes()
+        .into_iter()
+        .filter(|s| !intents.deleting.contains_key(&s.id))
+        .map(|s: Scene| {
+            let lights: Vec<SceneLight> = s
+                .actions
+                .iter()
+                .map(|a| {
+                    let device_name = state
+                        .get(&a.target.rid)
+                        .and_then(|l| l.pointer("/owner/rid"))
+                        .and_then(Value::as_str)
+                        .and_then(|d| state.name_of(d));
+                    SceneLight {
+                        light: a.target.rid.clone(),
+                        name: device_name
+                            .or_else(|| state.name_of(&a.target.rid))
+                            .unwrap_or_default(),
+                        on: a
+                            .action
+                            .pointer("/on/on")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(true),
+                        brightness: a
+                            .action
+                            .pointer("/dimming/brightness")
+                            .and_then(Value::as_f64)
+                            .unwrap_or(100.0),
+                        rgb: rgb_of(&a.action),
+                    }
+                })
+                .collect();
+            let palette: Vec<Rgb> = s
+                .palette
+                .as_ref()
+                .and_then(|p| p.get("color"))
+                .and_then(Value::as_array)
+                .map(|c| c.iter().map(rgb_of).collect())
+                .unwrap_or_default();
+            let palette_brightness = s
+                .palette
+                .as_ref()
+                .and_then(|p| p.pointer("/dimming/0/brightness"))
+                .and_then(Value::as_f64)
+                .unwrap_or(100.0);
+            let status = s.status.map(|st| st.active).unwrap_or_default();
+            let colours = if palette.is_empty() {
+                lights.iter().filter(|l| l.on).map(|l| l.rgb).collect()
+            } else {
+                palette.clone()
+            };
+            SceneView {
+                pending: intents.waits("scene", &s.id),
+                name: s.metadata.name,
+                group_name: group_name(&s.group.rid),
+                group: s.group.rid,
+                smart: false,
+                active: !status.is_empty() && status != "inactive",
+                dynamic_active: status == "dynamic_palette",
+                colours,
+                lights,
+                palette,
+                speed: s.speed.unwrap_or(0.5),
+                palette_brightness,
+                id: s.id,
+            }
+        })
+        .collect();
+    out.extend(state.smart_scenes().into_iter().map(|s| SceneView {
+        pending: intents.waits("smart_scene", &s.id),
+        name: s.metadata.name,
+        group_name: group_name(&s.group.rid),
+        group: s.group.rid,
+        smart: true,
+        active: s.state == "active",
+        id: s.id,
+        ..SceneView::default()
+    }));
+    out.sort_by_key(|s| {
+        (
+            s.group_name.to_lowercase(),
+            s.group.clone(),
+            s.smart,
+            s.name.to_lowercase(),
+        )
+    });
+    out
+}
+
+fn devices(state: &State, intents: &Intents, new: &[String]) -> Vec<DeviceView> {
+    let rooms = state.rooms();
+    let mut out: Vec<DeviceView> = state
+        .devices()
+        .into_iter()
+        .filter(|d| !d.services.iter().any(|s| s.rtype == "bridge"))
+        .filter(|d| !intents.deleting.contains_key(&d.id))
+        .map(|d: Device| {
+            let has = |t: &str| d.services.iter().any(|s| s.rtype == t);
+            let kind = if has("light") {
+                Kind::Lamp
+            } else if has("button") || has("relative_rotary") {
+                Kind::Switch
+            } else if has("motion") || has("temperature") || has("light_level") || has("contact") {
+                Kind::Sensor
+            } else {
+                Kind::Other
+            };
+            let room = rooms
+                .iter()
+                .find(|r| r.children.iter().any(|c| c.rid == d.id));
+            DeviceView {
+                pending: intents.waits("device", &d.id),
+                kind,
+                product: d.product_data.product_name,
+                model_id: d.product_data.model_id,
+                manufacturer: d.product_data.manufacturer_name,
+                firmware: d.product_data.software_version,
+                update: state
+                    .software_update_of(&d.id)
+                    .map(|u| u.state)
+                    .unwrap_or_default(),
+                battery: state
+                    .power_of(&d.id)
+                    .and_then(|p| p.power_state.battery_level),
+                reachable: state.reachable(&d.id),
+                room: room.map(|r| r.id.clone()).unwrap_or_default(),
+                room_name: room.map(|r| r.metadata.name.clone()).unwrap_or_default(),
+                new: new.contains(&d.id),
+                name: d.metadata.name,
+                id: d.id,
+            }
+        })
+        .collect();
+    out.sort_by_key(|d| (!d.new, d.name.to_lowercase()));
+    out
+}
+
+/// A light's current setting, as a scene keeps it.
+pub fn capture(light: &LightView) -> Value {
+    if !light.on {
+        return json!({"on": {"on": false}});
+    }
+    let mut a = json!({"on": {"on": true}});
+    if light.dimmable {
+        a["dimming"] = json!({"brightness": light.brightness});
+    }
+    match (light.xy, light.kelvin) {
+        (Some(xy), _) => a["color"] = json!({"xy": {"x": xy.x, "y": xy.y}}),
+        (None, Some(k)) => a["color_temperature"] = json!({"mirek": kelvin_to_mirek(k)}),
+        _ => {}
+    }
+    a
+}
+
 fn light(state: &State, intents: &Intents, l: Light) -> LightView {
-    let name = if l.metadata.name.is_empty() {
-        state
-            .one::<Device>(&l.owner.rid)
-            .map(|d| d.metadata.name)
-            .unwrap_or_default()
-    } else {
-        l.metadata.name.clone()
-    };
+    // The device's name is the one people give; the light's follows it on the bridge.
+    let name = state
+        .one::<Device>(&l.owner.rid)
+        .map(|d| d.metadata.name)
+        .filter(|n| !n.is_empty())
+        .unwrap_or_else(|| l.metadata.name.clone());
     let ct = l
         .color_temperature
         .filter(|c| c.mirek_schema.mirek_maximum > 0);
@@ -402,13 +664,18 @@ pub fn confirms(resource: &Value, asked: &Value) -> bool {
                 };
                 (h - w).abs() <= tolerance
             }
+            // Lists in any order, each element within the bridge's rounding.
             (Value::Array(h), Value::Array(w)) => {
-                let key = |v: &Value| v.to_string();
-                let mut h: Vec<String> = h.iter().map(key).collect();
-                let mut w: Vec<String> = w.iter().map(key).collect();
-                h.sort();
-                w.sort();
-                h == w
+                let mut left: Vec<&Value> = h.iter().collect();
+                h.len() == w.len()
+                    && w.iter()
+                        .all(|wv| match left.iter().position(|hv| same(key, hv, wv)) {
+                            Some(i) => {
+                                left.swap_remove(i);
+                                true
+                            }
+                            None => false,
+                        })
             }
             (h, w) => h == w,
         }
@@ -449,7 +716,7 @@ mod tests {
 
     #[test]
     fn rooms_zones_and_lights() {
-        let home = build(&demo(), &Intents::default());
+        let home = build(&demo(), &Intents::default(), &[]);
         assert_eq!(home.rooms.len(), 1);
         let room = &home.rooms[0];
         assert_eq!(
@@ -484,7 +751,7 @@ mod tests {
             &json!({"color": {"xy": {"x": 0.2, "y": 0.3}}}),
             t0,
         );
-        let home = build(&intents.overlay(&state), &intents);
+        let home = build(&intents.overlay(&state), &intents, &[]);
         let l = home.light("l1").unwrap();
         assert!(l.pending);
         assert_eq!(l.xy, Some(Xy { x: 0.2, y: 0.3 }));
@@ -531,7 +798,7 @@ mod tests {
             &json!({"dimming": {"brightness": 50.0}}),
             now,
         );
-        let home = build(&intents.overlay(&state), &intents);
+        let home = build(&intents.overlay(&state), &intents, &[]);
         let room = &home.rooms[0];
         assert!(room.pending);
         assert_eq!(room.brightness, 20.0);
@@ -548,7 +815,11 @@ mod tests {
         let mut intents = Intents::default();
         let now = Instant::now();
         intents.delete("r", now);
-        assert!(build(&intents.overlay(&state), &intents).rooms.is_empty());
+        assert!(
+            build(&intents.overlay(&state), &intents, &[])
+                .rooms
+                .is_empty()
+        );
         intents.settle(&state, now);
         assert!(!intents.is_empty());
         state.remove("r");
@@ -557,7 +828,7 @@ mod tests {
         // Refused: it shows again.
         intents.delete("z", now);
         assert!(intents.drop_target(&("zone".into(), "z".into())));
-        assert_eq!(build(&state, &intents).zones.len(), 1);
+        assert_eq!(build(&state, &intents, &[]).zones.len(), 1);
     }
 
     #[test]
@@ -575,5 +846,90 @@ mod tests {
         ));
         assert!(!confirms(&r, &json!({"children": [{"rid": "a"}]})));
         assert!(!confirms(&r, &json!({"metadata": {"name": "x"}})));
+    }
+
+    #[test]
+    fn scenes_and_devices() {
+        let mut ids = fake_bridge::demo::Ids::default();
+        let state =
+            State::from_resources(fake_bridge::demo::resources(&mut ids, "001788fffe00c0de"));
+        let new_one = state
+            .devices()
+            .into_iter()
+            .find(|d| d.metadata.name == "Sofa")
+            .unwrap()
+            .id;
+        let home = build(&state, &Intents::default(), std::slice::from_ref(&new_one));
+
+        // By room or zone, the time-based scene after the others of its room.
+        let names: Vec<&str> = home.scenes.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(
+            names,
+            ["Evening", "Concentrate", "Relax", "Sunset", "Natural light"]
+        );
+        let sunset = home.scenes.iter().find(|s| s.name == "Sunset").unwrap();
+        assert_eq!(sunset.palette.len(), 3);
+        assert_eq!(
+            sunset.colours, sunset.palette,
+            "a dynamic scene shows its palette"
+        );
+        assert!((sunset.palette_brightness - 70.0).abs() < 1e-9);
+        let relax = home.scenes.iter().find(|s| s.name == "Relax").unwrap();
+        assert!(relax.palette.is_empty() && !relax.lights.is_empty());
+        assert!(home.scenes.last().unwrap().smart);
+
+        // The bridge left out; the new one first; kinds, rooms and batteries.
+        assert_eq!(home.devices.len(), 6);
+        assert_eq!(home.devices[0].id, new_one);
+        assert!(home.devices[0].new && home.devices[0].kind == Kind::Lamp);
+        assert_eq!(home.devices[0].room_name, "Living room");
+        assert_eq!(home.devices[0].update, "no_update");
+        let switch = home
+            .devices
+            .iter()
+            .find(|d| d.kind == Kind::Switch)
+            .unwrap();
+        assert_eq!((switch.battery, switch.room.as_str()), (Some(87), ""));
+        assert!(!home.searching);
+
+        // A scene being deleted is hidden meanwhile.
+        let mut intents = Intents::default();
+        intents.delete(&relax.id, Instant::now());
+        let home = build(&intents.overlay(&state), &intents, &[]);
+        assert!(home.scene(&relax.id).is_none());
+    }
+
+    #[test]
+    fn a_light_is_captured_as_it_shows() {
+        let mut light = LightView {
+            on: true,
+            dimmable: true,
+            brightness: 40.0,
+            xy: Some(Xy { x: 0.5, y: 0.4 }),
+            ..LightView::default()
+        };
+        assert_eq!(
+            capture(&light),
+            json!({"on": {"on": true}, "dimming": {"brightness": 40.0},
+                   "color": {"xy": {"x": 0.5, "y": 0.4}}})
+        );
+        light.xy = None;
+        light.kelvin = Some(2700);
+        assert_eq!(
+            capture(&light)["color_temperature"]["mirek"],
+            json!(kelvin_to_mirek(2700))
+        );
+        light.on = false;
+        assert_eq!(capture(&light), json!({"on": {"on": false}}));
+    }
+
+    #[test]
+    fn lists_confirm_in_any_order_within_rounding() {
+        let r = json!({"palette": {"color": [{"x": 0.30001}, {"x": 0.5}]}});
+        assert!(confirms(
+            &r,
+            &json!({"palette": {"color": [{"x": 0.5}, {"x": 0.3}]}})
+        ));
+        assert!(!confirms(&r, &json!({"palette": {"color": [{"x": 0.5}]}})));
     }
 }

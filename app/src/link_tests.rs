@@ -556,3 +556,230 @@ fn names_as_the_bridge_takes_them() {
     assert_eq!(clean_name("   "), None);
     assert_eq!(clean_name(&"x".repeat(40)).unwrap().len(), NAME_MAX);
 }
+
+/// Waits for a resource to leave the simulated bridge.
+async fn gone(fake: &FakeBridge, id: &str) {
+    for _ in 0..100 {
+        if fake.resource(id).is_none() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("{id} still on the bridge");
+}
+
+#[tokio::test]
+async fn scenes_are_captured_recalled_edited_and_deleted() {
+    let (fake, _setup, mut link) = connected("scenes").await;
+    let v = link.rx.borrow().clone();
+    let living = room(&v, "Living room").clone();
+    let scene = |v: &View, name: &str| v.home.scenes.iter().find(|s| s.name == name).cloned();
+
+    // A new scene, from how the living room's lights are now.
+    link.handle.send(Cmd::Capture {
+        group: living.id.clone(),
+        name: " Breakfast ".into(),
+    });
+    let v = link
+        .until("the new scene", |v| scene(v, "Breakfast").is_some())
+        .await;
+    let breakfast = scene(&v, "Breakfast").unwrap();
+    assert_eq!(breakfast.group, living.id);
+    // Its reachable lights, as they are.
+    assert_eq!(
+        breakfast.lights.len(),
+        living.lights.iter().filter(|l| l.reachable).count()
+    );
+
+    // Recalled: shown at once, the bridge confirms; the other scene of the room ends.
+    let relax = scene(&v, "Relax").unwrap();
+    link.handle.send(Cmd::Recall {
+        scene: relax.id.clone(),
+        dynamic: false,
+    });
+    link.until("relax shown", |v| {
+        scene(v, "Relax").is_some_and(|s| s.active && !s.pending)
+    })
+    .await;
+    link.handle.send(Cmd::Recall {
+        scene: breakfast.id.clone(),
+        dynamic: false,
+    });
+    let v = link
+        .until("breakfast shown", |v| {
+            scene(v, "Breakfast").is_some_and(|s| s.active && !s.pending)
+        })
+        .await;
+    assert!(!scene(&v, "Relax").unwrap().active);
+
+    // A light set off in it, its palette taken from the lights, then its speed.
+    let first = breakfast.lights[0].light.clone();
+    link.handle.send(Cmd::SceneLight {
+        scene: breakfast.id.clone(),
+        light: first.clone(),
+        on: false,
+        brightness: 50.0,
+    });
+    link.until("the light off in the scene", |v| {
+        scene(v, "Breakfast")
+            .is_some_and(|s| !s.pending && s.lights.iter().any(|l| l.light == first && !l.on))
+    })
+    .await;
+    link.handle
+        .send(Cmd::PaletteFromLights(breakfast.id.clone()));
+    link.until("a palette", |v| {
+        scene(v, "Breakfast").is_some_and(|s| !s.pending && !s.palette.is_empty())
+    })
+    .await;
+    link.handle
+        .send(Cmd::SceneSpeed(breakfast.id.clone(), 0.25));
+    link.until("the speed", |v| {
+        scene(v, "Breakfast").is_some_and(|s| !s.pending && (s.speed - 0.25).abs() < 1e-9)
+    })
+    .await;
+    link.handle.send(Cmd::Recall {
+        scene: breakfast.id.clone(),
+        dynamic: true,
+    });
+    link.until("dynamic", |v| {
+        scene(v, "Breakfast").is_some_and(|s| s.dynamic_active && !s.pending)
+    })
+    .await;
+    assert_eq!(
+        fake.resource(&breakfast.id).unwrap()["speed"],
+        serde_json::json!(0.25)
+    );
+
+    // A copy keeps the palette; renamed; then deleted.
+    link.handle.send(Cmd::Duplicate {
+        scene: breakfast.id.clone(),
+        name: "Brunch".into(),
+    });
+    let v = link
+        .until("the copy", |v| scene(v, "Brunch").is_some())
+        .await;
+    let brunch = scene(&v, "Brunch").unwrap();
+    assert!(!brunch.palette.is_empty());
+    link.handle.send(Cmd::Rename {
+        id: brunch.id.clone(),
+        name: "Late breakfast".into(),
+    });
+    link.until("renamed", |v| scene(v, "Late breakfast").is_some())
+        .await;
+    link.handle.send(Cmd::Delete(brunch.id.clone()));
+    link.until("deleted", |v| scene(v, "Late breakfast").is_none())
+        .await;
+    gone(&fake, &brunch.id).await;
+
+    // The time-based scene starts.
+    let smart = scene(&v, "Natural light").unwrap();
+    assert!(smart.smart && !smart.active);
+    link.handle.send(Cmd::RecallSmart(smart.id.clone()));
+    link.until("natural light on", |v| {
+        scene(v, "Natural light").is_some_and(|s| s.active && !s.pending)
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn devices_are_found_placed_and_removed() {
+    let (fake, _setup, mut link) = connected("devices").await;
+    let v = link.rx.borrow().clone();
+    assert_eq!(v.home.devices.len(), 6, "the bridge itself left out");
+    let switch = v
+        .home
+        .devices
+        .iter()
+        .find(|d| d.name == "Dimmer switch")
+        .unwrap()
+        .clone();
+    assert_eq!(switch.kind, home::Kind::Switch);
+    assert_eq!(switch.battery, Some(87));
+    assert!(switch.room.is_empty());
+
+    // A wrong serial number: a notice, no search.
+    link.handle.send(Cmd::SearchDevices("12345".into()));
+    link.until("the notice", |v| v.notice == Notice::BadSerial)
+        .await;
+
+    // A search: the new lamp appears, marked new, first.
+    link.handle.send(Cmd::SearchDevices("abc123".into()));
+    let v = link
+        .until("the new lamp", |v| {
+            v.home.devices.len() == 7 && v.home.devices[0].new && !v.home.searching
+        })
+        .await;
+    let lamp = v.home.devices[0].clone();
+    assert_eq!(lamp.kind, home::Kind::Lamp);
+
+    // Made to blink, named, put in a room, seen to.
+    link.handle.send(Cmd::Identify(lamp.id.clone()));
+    link.handle.send(Cmd::Rename {
+        id: lamp.id.clone(),
+        name: "Hall".into(),
+    });
+    link.until("named", |v| {
+        v.home.device(&lamp.id).is_some_and(|d| d.name == "Hall")
+    })
+    .await;
+    let kitchen = room(&v, "Kitchen").clone();
+    link.handle.send(Cmd::DeviceRoom {
+        device: lamp.id.clone(),
+        room: kitchen.id.clone(),
+    });
+    let v = link
+        .until("in the kitchen", |v| {
+            v.home
+                .device(&lamp.id)
+                .is_some_and(|d| d.room == kitchen.id && !d.pending)
+                && !room(v, "Kitchen").pending
+        })
+        .await;
+    assert_eq!(room(&v, "Kitchen").lights.len(), kitchen.lights.len() + 1);
+    link.handle.send(Cmd::Settled(lamp.id.clone()));
+    link.handle.send(Cmd::Identify(lamp.id.clone()));
+    link.until("no longer new", |v| {
+        v.home.device(&lamp.id).is_some_and(|d| !d.new)
+    })
+    .await;
+
+    // The switch moves to the living room: out of no room, into one.
+    let living = room(&v, "Living room").clone();
+    link.handle.send(Cmd::DeviceRoom {
+        device: switch.id.clone(),
+        room: living.id.clone(),
+    });
+    link.until("the switch placed", |v| {
+        v.home
+            .device(&switch.id)
+            .is_some_and(|d| d.room == living.id)
+            && !room(v, "Living room").pending
+    })
+    .await;
+
+    // Removed: gone from the bridge, and from its room.
+    link.handle.send(Cmd::Delete(lamp.id.clone()));
+    let v = link
+        .until("removed", |v| {
+            v.home.device(&lamp.id).is_none() && !room(v, "Kitchen").pending
+        })
+        .await;
+    link.until("the kitchen as before", |v| {
+        room(v, "Kitchen").lights.len() == kitchen.lights.len()
+    })
+    .await;
+    gone(&fake, &lamp.id).await;
+    assert_eq!(v.home.devices.len(), 6);
+}
+
+#[test]
+fn serial_numbers_are_checked() {
+    assert_eq!(serials(""), Some(vec![]));
+    assert_eq!(
+        serials(" abc123, 0f0F0f "),
+        Some(vec!["ABC123".to_string(), "0F0F0F".to_string()])
+    );
+    assert_eq!(serials("abc12"), None);
+    assert_eq!(serials("abcdeg"), None);
+    assert_eq!(serials(&"abc123 ".repeat(11)), None);
+}

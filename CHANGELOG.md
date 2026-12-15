@@ -39,3 +39,16 @@
 - Rooms and zones are created, renamed and deleted (after a confirmation); a light
   is dragged by its handle onto another room to move it, or onto a zone to add it,
   and taken out of a zone in one click.
+- Scenes: every scene of the bridge by room or zone, shown in one click (or with its
+  palette drifting); a room's own scenes over its lights, its favourites first (kept
+  in `config.toml`, not on the bridge). Time-based scenes are listed and started.
+- A new scene captures how a room's or zone's lights are now; the scene editor sets
+  each light on or off and its brightness, takes the lights as they are again, gives
+  the scene a dynamic palette (its colours, speed and brightness), renames, copies
+  and deletes it (after a confirmation).
+- Devices: lamps, switches and sensors with their product, model, firmware and
+  whether an update waits, battery and reachability; each one made to blink,
+  renamed, put in a room or removed from the bridge (after a confirmation).
+- The search for new devices, or for lamps by their serial number (linked to another
+  system): progress while the bridge searches, each device found shown at once,
+  marked new, to be made to blink, named and given a room.

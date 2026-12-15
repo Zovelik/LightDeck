@@ -574,3 +574,295 @@ msgid "{n} injoignable"
 msgid_plural "{n} injoignables"
 msgstr[0] "{n} unreachable"
 msgstr[1] "{n} unreachable"
+
+#: app/ui/home.slint
+msgid "Un numéro de série compte 6 caractères, chiffres et lettres de A à F."
+msgstr "A serial number has 6 characters, digits and letters A to F."
+
+#: app/ui/home.slint
+msgid "Favori : {}"
+msgstr "Favourite: {}"
+
+#: app/ui/home.slint
+msgid "Aucune scène. « Capturer » enregistre l'état actuel des lumières comme une scène."
+msgstr "No scenes. “Capture” saves how the lights are now as a scene."
+
+#: app/ui/home.slint
+msgid "Capturer"
+msgstr "Capture"
+
+#: app/ui/home.slint
+msgid "Nouvelle scène"
+msgstr "New scene"
+
+#: app/ui/home.slint
+msgid "La scène reprend la couleur et la luminosité de chaque lumière de « {} », telles qu'elles sont maintenant."
+msgstr "The scene keeps the colour and brightness of each light of “{}”, as they are now."
+
+#: app/ui/home.slint
+msgid "Par exemple : Lecture"
+msgstr "For example: Reading"
+
+#: app/ui/scenes.slint
+msgid "Scène horaire : change au fil de la journée"
+msgstr "Time-based scene: changes through the day"
+
+#: app/ui/scenes.slint
+msgid "Affichée, en dynamique"
+msgstr "Shown, dynamic"
+
+#: app/ui/scenes.slint
+msgid "Affichée"
+msgstr "Shown"
+
+#: app/ui/scenes.slint
+msgid "Palette dynamique de {n} couleur"
+msgid_plural "Palette dynamique de {n} couleurs"
+msgstr[0] "Dynamic palette of {n} colour"
+msgstr[1] "Dynamic palette of {n} colours"
+
+#: app/ui/scenes.slint
+msgid "Statique"
+msgstr "Static"
+
+#: app/ui/scenes.slint
+msgid "Afficher {} en dynamique"
+msgstr "Show {} as dynamic"
+
+#: app/ui/scenes.slint
+msgid "Afficher {}"
+msgstr "Show {}"
+
+#: app/ui/scenes.slint
+msgid "Modifier {}"
+msgstr "Edit {}"
+
+#: app/ui/scenes.slint
+msgid "La scène reprend la couleur et la luminosité de chaque lumière de la pièce ou de la zone choisie, telles qu'elles sont maintenant. Vous pourrez ensuite la régler lumière par lumière."
+msgstr "The scene keeps the colour and brightness of each light of the room or zone chosen, as they are now. You can then adjust it light by light."
+
+#: app/ui/scenes.slint
+msgid "Aucune scène sur ce bridge. Réglez les lumières d'une pièce, puis capturez-les."
+msgstr "No scenes on this bridge. Set the lights of a room, then capture them."
+
+#: app/ui/scenes.slint
+msgid "Une scène s'affiche d'un clic ; l'étoile la place en tête de sa pièce."
+msgstr "A click shows a scene; the star puts it first in its room."
+
+#: app/ui/scenes.slint
+msgid "Allumée dans la scène : {}"
+msgstr "On in the scene: {}"
+
+#: app/ui/scenes.slint
+msgid "Luminosité dans la scène : {}"
+msgstr "Brightness in the scene: {}"
+
+#: app/ui/scenes.slint
+msgid "Supprimer la scène « {} » ?"
+msgstr "Delete the scene “{}”?"
+
+#: app/ui/scenes.slint
+msgid "Dupliquer"
+msgstr "Duplicate"
+
+#: app/ui/scenes.slint
+msgid "LUMIÈRES"
+msgstr "LIGHTS"
+
+#: app/ui/scenes.slint
+msgid "Cette scène ne règle aucune lumière."
+msgstr "This scene sets no light."
+
+#: app/ui/scenes.slint
+msgid "Reprendre l'état actuel des lumières"
+msgstr "Take the lights as they are now"
+
+#: app/ui/scenes.slint
+msgid "PALETTE DYNAMIQUE"
+msgstr "DYNAMIC PALETTE"
+
+#: app/ui/scenes.slint
+msgid "Sans palette, la scène reste fixe. Prenez les couleurs de ses lumières pour qu'elle évolue doucement."
+msgstr "Without a palette the scene stays still. Take the colours of its lights to make it drift gently."
+
+#: app/ui/scenes.slint
+msgid "Retirer la couleur {}"
+msgstr "Remove colour {}"
+
+#: app/ui/scenes.slint
+msgid "Prendre les couleurs des lumières"
+msgstr "Take the lights' colours"
+
+#: app/ui/scenes.slint
+msgid "VITESSE"
+msgstr "SPEED"
+
+#: app/ui/scenes.slint
+msgid "Vitesse de la palette"
+msgstr "Speed of the palette"
+
+#: app/ui/scenes.slint
+msgid "Luminosité de la palette"
+msgstr "Brightness of the palette"
+
+#: app/ui/scenes.slint
+msgid "Afficher en dynamique"
+msgstr "Show as dynamic"
+
+#: app/ui/scenes.slint
+msgid "Afficher"
+msgstr "Show"
+
+#: app/ui/scenes.slint
+msgid "Renommer la scène"
+msgstr "Rename the scene"
+
+#: app/ui/scenes.slint
+msgid "Dupliquer la scène"
+msgstr "Duplicate the scene"
+
+#: app/ui/scenes.slint
+msgid "La copie garde les réglages de « {} » et sa palette, dans la même pièce ou zone."
+msgstr "The copy keeps the settings of “{}” and its palette, in the same room or zone."
+
+#: app/ui/scenes.slint
+msgid "{} (copie)"
+msgstr "{} (copy)"
+
+#: app/ui/devices.slint
+msgid "À jour"
+msgstr "Up to date"
+
+#: app/ui/devices.slint
+msgid "Une mise à jour attend : le bridge l'installe de lui-même"
+msgstr "An update waits: the bridge installs it on its own"
+
+#: app/ui/devices.slint
+msgid "Mise à jour en cours"
+msgstr "Updating"
+
+#: app/ui/devices.slint
+msgid "Le bridge ne le dit pas"
+msgstr "The bridge does not say"
+
+#: app/ui/devices.slint
+msgid "{} · sans pièce"
+msgstr "{} · no room"
+
+#: app/ui/devices.slint
+msgid "{} · {}"
+msgstr "{} · {}"
+
+#: app/ui/devices.slint
+msgid "NOUVEAU"
+msgstr "NEW"
+
+#: app/ui/devices.slint
+msgid "Mise à jour"
+msgstr "Update"
+
+#: app/ui/devices.slint
+msgid "Joignable"
+msgstr "Reachable"
+
+#: app/ui/devices.slint
+msgid "{n} appareil sur ce bridge"
+msgid_plural "{n} appareils sur ce bridge"
+msgstr[0] "{n} device on this bridge"
+msgstr[1] "{n} devices on this bridge"
+
+#: app/ui/devices.slint
+msgid "Ajouter par numéro de série"
+msgstr "Add by serial number"
+
+#: app/ui/devices.slint
+msgid "Rechercher des appareils"
+msgstr "Search for devices"
+
+#: app/ui/devices.slint
+msgid "Recherche en cours…"
+msgstr "Searching…"
+
+#: app/ui/devices.slint
+msgid "Allumez les nouvelles lampes près du bridge. Les appareils trouvés s'affichent ici au fur et à mesure ; la recherche dure environ une minute."
+msgstr "Switch the new lamps on near the bridge. Devices found show here as they come; the search lasts about a minute."
+
+#: app/ui/devices.slint
+msgid "Pour une lampe déjà reliée à un autre bridge ou à une télécommande. Le numéro de série compte 6 caractères ; il est imprimé sur la lampe ou sur sa boîte. Jusqu'à 10 numéros, séparés par des espaces."
+msgstr "For a lamp already linked to another bridge or a remote. The serial number has 6 characters; it is printed on the lamp or its box. Up to 10 numbers, separated by spaces."
+
+#: app/ui/devices.slint
+msgid "Par exemple : A1B2C3"
+msgstr "For example: A1B2C3"
+
+#: app/ui/devices.slint
+msgid "Rechercher"
+msgstr "Search"
+
+#: app/ui/devices.slint
+msgid "Retirer « {} » du bridge ?"
+msgstr "Remove “{}” from the bridge?"
+
+#: app/ui/devices.slint
+msgid "Nouvel appareil : faites-le clignoter pour le reconnaître, puis donnez-lui un nom et une pièce."
+msgstr "New device: make it blink to know which it is, then give it a name and a room."
+
+#: app/ui/devices.slint
+msgid "Il disparaît de ses pièces, zones et scènes. Pour le retrouver, il faudra le réinitialiser puis le rechercher à nouveau."
+msgstr "It leaves its rooms, zones and scenes. To get it back, reset it, then search for it again."
+
+#: app/ui/devices.slint
+msgid "Produit"
+msgstr "Product"
+
+#: app/ui/devices.slint
+msgid "Modèle"
+msgstr "Model"
+
+#: app/ui/devices.slint
+msgid "Fabricant"
+msgstr "Manufacturer"
+
+#: app/ui/devices.slint
+msgid "Firmware"
+msgstr "Firmware"
+
+#: app/ui/devices.slint
+msgid "Batterie"
+msgstr "Battery"
+
+#: app/ui/devices.slint
+msgid "Zigbee"
+msgstr "Zigbee"
+
+#: app/ui/devices.slint
+msgid "PIÈCE"
+msgstr "ROOM"
+
+#: app/ui/devices.slint
+msgid "Aucune pièce sur ce bridge."
+msgstr "No rooms on this bridge."
+
+#: app/ui/devices.slint
+msgid "Faire clignoter"
+msgstr "Blink"
+
+#: app/ui/devices.slint
+msgid "Retirer du bridge"
+msgstr "Remove from the bridge"
+
+#: app/ui/devices.slint
+msgid "Terminé"
+msgstr "Done"
+
+#: app/ui/devices.slint
+msgid "Retirer"
+msgstr "Remove"
+
+#: app/ui/devices.slint
+msgid "Renommer l'appareil"
+msgstr "Rename the device"
+
+#: app/ui/devices.slint
+msgid "Par exemple : Lampe du bureau"
+msgstr "For example: Desk lamp"

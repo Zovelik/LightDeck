@@ -15,7 +15,10 @@ In development: LightDeck finds the bridges on the network, adds one (certificat
 check, link button) and stays connected to it; several bridges can be added. Rooms,
 zones and lights are commanded from the window: on/off, brightness, colour within
 each light's gamut, white temperature and effects; rooms and zones are created,
-renamed and deleted, and lights dragged from one to another. Devices and scenes
+renamed and deleted, and lights dragged from one to another. Scenes are shown,
+captured from a room, edited light by light, given a dynamic palette, copied and
+marked as favourites; devices are listed with their firmware and state, made to
+blink, named, placed in a room or removed, and new ones are searched for. Automations
 come next. See [`docs/PLAN.md`](docs/PLAN.md) for the milestones and `CHANGELOG.md`.
 
 ## Install
@@ -73,7 +76,7 @@ From the assets of a [release](../../releases):
   `cargo run -p icon`.
 - Screenshots without a screen, for the checks of `docs/UI-GUIDELINES.md`:
   `cargo test -p lightdeck shots -- --ignored --test-threads=1` draws every screen of
-  the lights (three sizes, dark and light, French and English) from the simulated
+  the lights, scenes and devices (three sizes, dark and light, French and English) from the simulated
   bridge's installation into `target/shots/` (BMP).
 - Texts: the interface is written in French; `app/translations/en/LC_MESSAGES/lightdeck.po`
   holds the English (`cargo test` checks every text has its translation).

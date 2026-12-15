@@ -210,7 +210,7 @@ fn home() -> (
     let mut ids = fake_bridge::demo::Ids::default();
     let state =
         hue::State::from_resources(fake_bridge::demo::resources(&mut ids, "001788fffe00c0de"));
-    let home = crate::home::build(&state, &crate::home::Intents::default());
+    let home = crate::home::build(&state, &crate::home::Intents::default(), &[]);
     let (ui, sent) = linked(&View {
         status: Status::Connected,
         bridge_name: "Hue Bridge".into(),
@@ -403,4 +403,154 @@ fn a_room_is_created_renamed_and_deleted_after_a_confirmation() {
     click(&ui, &confirm);
     assert_eq!(sent(), vec![Cmd::Delete(kitchen.id.clone())]);
     assert_eq!(ui.global::<crate::Home>().get_open_group(), "");
+}
+
+#[test]
+fn scenes_are_shown_marked_and_edited() {
+    use crate::link::Cmd;
+    let (ui, mut sent, home) = home();
+    let scene = |name: &str| {
+        home.scenes
+            .iter()
+            .find(|s| s.name == name)
+            .unwrap()
+            .id
+            .clone()
+    };
+    click(&ui, &find(&ui, "Scènes"));
+    assert!(has(&ui, "Natural light"), "time-based scenes are listed");
+
+    click(&ui, &find(&ui, "Afficher Relax"));
+    assert_eq!(
+        sent(),
+        vec![Cmd::Recall {
+            scene: scene("Relax"),
+            dynamic: false
+        }]
+    );
+    click(&ui, &find(&ui, "Afficher Sunset en dynamique"));
+    assert_eq!(
+        sent(),
+        vec![Cmd::Recall {
+            scene: scene("Sunset"),
+            dynamic: true
+        }]
+    );
+    click(&ui, &find(&ui, "Afficher Natural light"));
+    assert_eq!(sent(), vec![Cmd::RecallSmart(scene("Natural light"))]);
+
+    // The star: kept in the settings, shown at once.
+    let star = find(&ui, "Favori : Relax");
+    assert_eq!(star.accessible_checked(), Some(false));
+    click(&ui, &star);
+    assert_eq!(find(&ui, "Favori : Relax").accessible_checked(), Some(true));
+    assert!(sent().is_empty(), "nothing goes to the bridge");
+
+    // The editor: speed, a light's setting, a copy, then the scene deleted.
+    click(&ui, &find(&ui, "Modifier Sunset"));
+    let g = ui.global::<crate::Home>();
+    assert_eq!(g.get_open_scene(), scene("Sunset").as_str());
+    find(&ui, "Vitesse de la palette").set_accessible_value("80");
+    let cmds = sent();
+    assert!(
+        matches!(&cmds[..], [Cmd::SceneSpeed(s, v)] if *s == scene("Sunset") && (v - 0.8).abs() < 1e-6),
+        "{cmds:?}"
+    );
+    let sofa = home
+        .scene(&scene("Sunset"))
+        .unwrap()
+        .lights
+        .iter()
+        .find(|l| l.name == "Sofa")
+        .unwrap()
+        .light
+        .clone();
+    click(&ui, &find(&ui, "Allumée dans la scène : Sofa"));
+    let cmds = sent();
+    assert!(
+        matches!(&cmds[..], [Cmd::SceneLight { scene: s, light, on: false, .. }] if *s == scene("Sunset") && *light == sofa),
+        "{cmds:?}"
+    );
+    click(&ui, &find(&ui, "Supprimer"));
+    click(&ui, &find(&ui, "Supprimer"));
+    assert_eq!(sent(), vec![Cmd::Delete(scene("Sunset"))]);
+    assert_eq!(g.get_open_scene(), "");
+}
+
+#[test]
+fn a_room_captures_a_scene_and_shows_its_favourites_first() {
+    use crate::link::Cmd;
+    let (ui, mut sent, home) = home();
+    let living = home.rooms.iter().find(|r| r.name == "Living room").unwrap();
+    click(&ui, &find(&ui, "Living room"));
+    // Its scenes are there, a click shows one.
+    click(&ui, &find(&ui, "Sunset"));
+    let sunset = home.scenes.iter().find(|s| s.name == "Sunset").unwrap();
+    assert_eq!(
+        sent(),
+        vec![Cmd::Recall {
+            scene: sunset.id.clone(),
+            dynamic: false
+        }]
+    );
+    // Marked, it comes first.
+    let g = ui.global::<crate::Home>();
+    use slint::Model;
+    assert_ne!(g.get_group_scenes().row_data(0).unwrap().name, "Sunset");
+    click(&ui, &find(&ui, "Favori : Sunset"));
+    assert_eq!(g.get_group_scenes().row_data(0).unwrap().name, "Sunset");
+
+    click(&ui, &find(&ui, "Capturer"));
+    let field = find(&ui, "Nom");
+    field.set_accessible_value("Reading");
+    // The dialog's button, over the room's.
+    let confirm = ElementHandle::find_by_accessible_label(&ui, "Capturer")
+        .last()
+        .unwrap();
+    click(&ui, &confirm);
+    let cmds = sent();
+    assert_eq!(
+        cmds,
+        vec![Cmd::Capture {
+            group: living.id.clone(),
+            name: "Reading".into()
+        }]
+    );
+}
+
+#[test]
+fn devices_are_searched_named_placed_and_removed() {
+    use crate::link::Cmd;
+    let (ui, mut sent, home) = home();
+    click(&ui, &find(&ui, "Appareils"));
+    assert!(has(&ui, "Dimmer switch"), "switches are listed");
+
+    click(&ui, &find(&ui, "Rechercher des appareils"));
+    assert_eq!(sent(), vec![Cmd::SearchDevices(String::new())]);
+    click(&ui, &find(&ui, "Ajouter par numéro de série"));
+    find(&ui, "Nom").set_accessible_value("abc123 0F0F0F");
+    click(&ui, &find(&ui, "Rechercher"));
+    assert_eq!(sent(), vec![Cmd::SearchDevices("abc123 0F0F0F".into())]);
+
+    // A lamp's panel: blink it, put it in another room, remove it.
+    let lamp = home.devices.iter().find(|d| d.name == "Sofa").unwrap();
+    let kitchen = home.rooms.iter().find(|r| r.name == "Kitchen").unwrap();
+    click(&ui, &find(&ui, "Sofa"));
+    let g = ui.global::<crate::Home>();
+    assert_eq!(g.get_open_device(), lamp.id.as_str());
+    click(&ui, &find(&ui, "Faire clignoter"));
+    assert_eq!(sent(), vec![Cmd::Identify(lamp.id.clone())]);
+    click(&ui, &find(&ui, "Kitchen"));
+    assert_eq!(
+        sent(),
+        vec![Cmd::DeviceRoom {
+            device: lamp.id.clone(),
+            room: kitchen.id.clone()
+        }]
+    );
+    click(&ui, &find(&ui, "Retirer du bridge"));
+    assert!(sent().is_empty(), "asked first");
+    click(&ui, &find(&ui, "Retirer"));
+    assert_eq!(sent(), vec![Cmd::Delete(lamp.id.clone())]);
+    assert_eq!(g.get_open_device(), "");
 }

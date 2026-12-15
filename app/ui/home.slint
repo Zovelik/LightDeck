@@ -54,6 +54,58 @@ export struct GroupItem {
     pending: bool,
 }
 
+export struct SceneItem {
+    id: string,
+    name: string,
+    // Its room or zone.
+    group: string,
+    group-name: string,
+    // A time-based scene: recalled only.
+    smart: bool,
+    active: bool,
+    dynamic-active: bool,
+    // Its colours, for the screen; the palette's for a dynamic one.
+    colours: [color],
+    // The colours of its dynamic palette; empty for a static scene.
+    palette: [color],
+    // 0 to 1.
+    speed: float,
+    // 0 to 100.
+    palette-brightness: float,
+    favourite: bool,
+    pending: bool,
+}
+
+// A light's setting in a scene.
+export struct SceneLightItem {
+    light: string,
+    name: string,
+    on: bool,
+    brightness: float,
+    colour: color,
+}
+
+export struct DeviceItem {
+    id: string,
+    name: string,
+    // 0 lamp, 1 switch, 2 sensor, 3 other.
+    kind: int,
+    product: string,
+    model: string,
+    manufacturer: string,
+    firmware: string,
+    // 0 not said, 1 up to date, 2 an update waits, 3 installing.
+    update: int,
+    // 0 to 100; -1 without a battery.
+    battery: int,
+    reachable: bool,
+    room: string,
+    room-name: string,
+    // Joined during the last search.
+    new: bool,
+    pending: bool,
+}
+
 export global Home {
     in property <[GroupItem]> rooms;
     in property <[GroupItem]> zones;
@@ -70,6 +122,20 @@ export global Home {
     // 0 none, 1 refused, 2 no answer, 3 no bridge connected; and what it is about.
     in property <int> notice;
     in property <string> notice-about;
+
+    // Every scene, by room or zone; those of the room or zone open, favourites first.
+    in property <[SceneItem]> scenes;
+    in property <[SceneItem]> group-scenes;
+    // The scene being edited, "" when none; and its lights.
+    in-out property <string> open-scene;
+    in property <SceneItem> scene;
+    in property <[SceneLightItem]> scene-lights;
+    // The devices, new ones first; the one open, "" when none.
+    in property <[DeviceItem]> devices;
+    in-out property <string> open-device;
+    in property <DeviceItem> device;
+    // The bridge is searching for new devices.
+    in property <bool> searching;
 
     // open-group or open-light changed.
     callback opened();
@@ -88,6 +154,25 @@ export global Home {
     callback delete(string);
     callback move-light(string, string);
     callback leave-zone(string, string);
+    // A scene shown (dynamic: its palette drifting), a time-based scene started.
+    callback recall(string, bool);
+    callback recall-smart(string);
+    callback favourite(string, bool);
+    // A new scene of a room or zone, from how its lights are now.
+    callback capture(string, string);
+    callback recapture(string);
+    callback scene-light(string, string, bool, float);
+    callback scene-speed(string, float);
+    callback scene-brightness(string, float);
+    callback palette-from-lights(string);
+    callback palette-remove(string, int);
+    callback duplicate(string, string);
+    // Serial numbers, as typed; "" for a search of every new device.
+    callback search-devices(string);
+    callback identify(string);
+    callback device-room(string, string);
+    // A new device seen to.
+    callback settled(string);
 
     public pure function effect-name(e: string) -> string {
         e == "" ? @tr("Aucun")
@@ -109,11 +194,12 @@ export global Home {
         : root.notice == 2
         ? (root.notice-about == "" ? @tr("Le bridge ne répond pas : la commande n'est pas passée.") : @tr("Le bridge ne répond pas : la commande pour « {} » n'est pas passée.", root.notice-about))
         : root.notice == 3 ? @tr("Aucun bridge n'est connecté.")
+        : root.notice == 4 ? @tr("Un numéro de série compte 6 caractères, chiffres et lettres de A à F.")
         : "";
 }
 
 // A blinking amber lamp while a change waits for the bridge.
-component Pending inherits Led {
+export component Pending inherits Led {
     in property <bool> waiting;
     on: self.waiting && mod(animation-tick(), 800ms) < 400ms;
     opacity: self.waiting ? 1 : 0;
@@ -121,7 +207,7 @@ component Pending inherits Led {
 }
 
 // A strip sunk into the panel, showing the colours of the lights that are on.
-component TintStrip inherits Rectangle {
+export component TintStrip inherits Rectangle {
     in property <[Tint]> tints;
     in property <bool> on;
     height: 26px;
@@ -165,7 +251,7 @@ component TintStrip inherits Rectangle {
 }
 
 // A raised panel.
-component Panel inherits Rectangle {
+export component Panel inherits Rectangle {
     background: Theme.panel;
     border-radius: Theme.radius;
     border-width: 1px;
@@ -177,7 +263,7 @@ component Panel inherits Rectangle {
 }
 
 // A well sunk into a panel.
-component Well inherits Rectangle {
+export component Well inherits Rectangle {
     border-radius: Theme.radius-small;
     background: Theme.well;
     border-width: 1px;
@@ -197,6 +283,118 @@ component Well inherits Rectangle {
         background: Theme.groove-light;
     }
     @children
+}
+
+// A scene's colours: up to five small lenses, overlapping.
+export component Swatches inherits Rectangle {
+    in property <[color]> colours;
+    in property <bool> on: true;
+    in property <length> size: 18px;
+    property <int> shown: min(5, root.colours.length);
+    width: root.shown == 0 ? root.size : root.size + (root.shown - 1) * root.size * 0.6;
+    height: root.size;
+    if root.shown == 0: Lens {
+        x: 0px;
+        size: root.size;
+        on: false;
+    }
+    for c[i] in root.colours: Lens {
+        x: i * root.size * 0.6;
+        visible: i < 5;
+        size: root.size;
+        colour: c;
+        on: root.on;
+        drop-shadow-color: transparent;
+    }
+}
+
+// A star to mark a favourite.
+export component Star inherits Rectangle {
+    in property <bool> on;
+    in property <string> accessible-name;
+    callback toggled(bool);
+    width: 26px;
+    height: 26px;
+    border-radius: Theme.radius-small;
+    background: touch.has-hover ? Theme.key-hover : transparent;
+    accessible-role: checkbox;
+    accessible-label: root.accessible-name;
+    accessible-checked: root.on;
+    accessible-action-default => { root.toggled(!root.on); }
+    Path {
+        width: 17px;
+        height: 17px;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: Icons.star;
+        stroke: root.on ? Theme.accent : touch.has-hover ? Theme.text-dim : Theme.text-off;
+        stroke-width: 1.8px;
+        stroke-line-join: round;
+        fill: root.on ? Theme.accent : transparent;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.toggled(!root.on); }
+    }
+}
+
+// A scene of the room or zone open: a click shows it; its star keeps it first.
+component SceneChip inherits Rectangle {
+    in property <SceneItem> scene;
+    height: 40px;
+    border-radius: Theme.radius-small;
+    background: root.scene.active ? Theme.key : touch.has-hover ? Theme.key-hover : Theme.well;
+    border-width: 1px;
+    border-color: root.scene.active ? Theme.accent.darker(0.3) : Theme.edge;
+    drop-shadow-color: root.scene.active ? Theme.shadow : transparent;
+    drop-shadow-offset-y: 1px;
+    drop-shadow-blur: 4px;
+    accessible-role: button;
+    accessible-label: root.scene.name;
+    accessible-action-default => { root.recall(); }
+    function recall() {
+        if root.scene.smart { Home.recall-smart(root.scene.id); } else { Home.recall(root.scene.id, false); }
+    }
+    if root.scene.active: Bevel { x: 4px; width: root.width - 8px; }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.recall(); }
+    }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 4px;
+        spacing: 8px;
+        if !root.scene.smart: Swatches {
+            y: (parent.height - self.height) / 2;
+            colours: root.scene.colours;
+            size: 16px;
+        }
+        if root.scene.smart: Icon {
+            y: (parent.height - self.height) / 2;
+            icon: Icons.automations;
+            size: 16px;
+            color: root.scene.active ? Theme.accent : Theme.text-dim;
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: root.scene.name;
+            font-size: 13px;
+            font-weight: 500;
+            color: root.scene.active ? Theme.text : Theme.text-dim;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Pending {
+            y: (parent.height - self.height) / 2;
+            waiting: root.scene.pending;
+        }
+        Star {
+            y: (parent.height - self.height) / 2;
+            on: root.scene.favourite;
+            accessible-name: @tr("Favori : {}", root.scene.name);
+            toggled(on) => { Home.favourite(root.scene.id, on); }
+        }
+    }
 }
 
 // One room or zone in the list: open it by its name, switch it, dim it.
@@ -289,10 +487,15 @@ component GroupCard inherits Panel {
 }
 
 // Asks a name: for a new room or zone, or to rename one.
-component NameDialog inherits Rectangle {
+export component NameDialog inherits Rectangle {
     in property <string> title;
     in property <string> initial;
     in property <string> action;
+    // Said under the title, when there is something to say.
+    in property <string> note;
+    in property <string> placeholder: @tr("Par exemple : Bureau");
+    // A name of 32 characters at most (rather than other text).
+    in property <bool> limited: true;
     callback done(string);
     callback cancel();
 
@@ -318,14 +521,20 @@ component NameDialog inherits Rectangle {
                 font-weight: 600;
                 color: Theme.text;
             }
+            if root.note != "": Text {
+                text: root.note;
+                font-size: 13.5px;
+                color: Theme.text-dim;
+                wrap: word-wrap;
+            }
             name := Field {
                 text: root.initial;
-                placeholder: @tr("Par exemple : Bureau");
+                placeholder: root.placeholder;
                 accessible-name: @tr("Nom");
                 accepted => { if self.text != "" { root.done(self.text); } }
                 init => { self.focus-input(); }
             }
-            Text {
+            if root.limited: Text {
                 text: @tr("32 caractères au plus.");
                 font-size: 12.5px;
                 color: Theme.text-dim;
@@ -522,6 +731,9 @@ component GroupDetail inherits Rectangle {
     property <length> pointer-x;
     property <length> pointer-y;
     property <string> hot;
+    property <bool> capturing;
+    property <length> scene-chip: 190px;
+    property <int> scenes-per-row: max(1, floor((root.width - 64px - 110px + 8px) / (root.scene-chip + 8px)));
 
     VerticalLayout {
         padding-left: 32px;
@@ -601,6 +813,33 @@ component GroupDetail inherits Rectangle {
                     accessible-name: @tr("Supprimer");
                     clicked => { root.deleting = true; }
                 }
+            }
+        }
+        // Its scenes, favourites first, and a new one from how the lights are now.
+        HorizontalLayout {
+            spacing: 12px;
+            Rectangle {
+                horizontal-stretch: 1;
+                height: Home.group-scenes.length == 0 ? 40px : ceil(Home.group-scenes.length / root.scenes-per-row) * 48px - 8px;
+                if Home.group-scenes.length == 0: Text {
+                    x: 0px;
+                    width: parent.width;
+                    text: @tr("Aucune scène. « Capturer » enregistre l'état actuel des lumières comme une scène.");
+                    font-size: 13px;
+                    color: Theme.text-dim;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                for sc[i] in Home.group-scenes: SceneChip {
+                    x: mod(i, root.scenes-per-row) * (root.scene-chip + 8px);
+                    y: floor(i / root.scenes-per-row) * 48px;
+                    width: root.scene-chip;
+                    scene: sc;
+                }
+            }
+            Button {
+                text: @tr("Capturer");
+                clicked => { root.capturing = true; }
             }
         }
         HorizontalLayout {
@@ -762,6 +1001,17 @@ component GroupDetail inherits Rectangle {
             Home.rename(root.group.id, name);
         }
         cancel => { root.renaming = false; }
+    }
+    if root.capturing: NameDialog {
+        title: @tr("Nouvelle scène");
+        note: @tr("La scène reprend la couleur et la luminosité de chaque lumière de « {} », telles qu'elles sont maintenant.", root.group.name);
+        placeholder: @tr("Par exemple : Lecture");
+        action: @tr("Capturer");
+        done(name) => {
+            root.capturing = false;
+            Home.capture(root.group.id, name);
+        }
+        cancel => { root.capturing = false; }
     }
 }
 
@@ -936,7 +1186,7 @@ component Wheel inherits Rectangle {
     }
 }
 
-component Caption inherits Text {
+export component Caption inherits Text {
     font-size: 12px;
     font-weight: 600;
     letter-spacing: 0.4px;
