@@ -5,14 +5,20 @@ every change; a change that breaks one is not done.
 
 ## 1. Look
 
-- Sober and flat: surfaces, one-pixel lines and soft radii, no Material-style
-  elevation, ripples or floating buttons. One accent colour (`Theme.accent`, a warm
-  lamp light) marks what is selected or active; the lamps' own colours are the only
-  other colours on screen.
-- Every colour, radius and size comes from `Theme`; the dark and light themes are the
-  same design with other values. Check both.
+- Sober, with depth, like the front panel of an audio plug-in; never flat, never
+  Material (no ripples, floating buttons or coloured slabs).
+- Light comes from above. Raised panels and keys: a top-to-bottom gradient, a dark
+  outline, a light line on their top edge (`Bevel`), a soft shadow under them.
+  Wells sunk into a panel (choices, the current page, status pills): darker, a shaded
+  top edge, a light line under their bottom edge. Separations are grooves (`Groove`):
+  a dark line over a light one.
+- One accent colour (`Theme.accent`, a warm lamp light) marks what is selected or
+  active, often with a lit lamp (`Led`) and its glow; the lamps' own colours are the
+  only other colours on screen.
+- Every colour, gradient, radius and size comes from `Theme`; the dark and light
+  themes are the same design with other values. Check both.
 - One interface font (Inter, embedded). Sizes: 24 page title, 19 empty-state title,
-  15 card title, 14 body, 12.5 notes.
+  14 body, 12.5 notes, 12 card titles.
 - Symbols are drawn paths from `Icons` (24 x 24, 1.8 px strokes), never characters.
 
 ## 2. Optimistic UI: react at once, confirm later
