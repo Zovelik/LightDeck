@@ -16,4 +16,5 @@ futures-util = { workspace = true }
 rustls = { workspace = true }
 axum = "0.8"
 axum-server = { version = "0.9", features = ["tls-rustls-no-provider"] }
+mdns-sd = { version = "0.23", default-features = false }
 rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "ring"] }

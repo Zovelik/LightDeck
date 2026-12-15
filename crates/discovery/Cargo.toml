@@ -1,0 +1,11 @@
+[package]
+name = "discovery"
+description = "Finds Hue bridges on the local network (mDNS)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+mdns-sd = { version = "0.23", default-features = false }
+thiserror = { workspace = true }

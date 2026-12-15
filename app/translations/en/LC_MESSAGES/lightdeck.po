@@ -75,10 +75,6 @@ msgstr "Wake up, go to sleep, timers and motion sensors: the bridge's automation
 msgid "Lampes, interrupteurs et capteurs du bridge, et l'appairage de nouveaux appareils."
 msgstr "The bridge's lights, switches and sensors, and the pairing of new devices."
 
-#: app/ui/pages.slint:76
-msgid "Aucun bridge connecté"
-msgstr "No bridge connected"
-
 #: app/ui/pages.slint:109
 msgid "Apparence"
 msgstr "Appearance"
@@ -138,3 +134,199 @@ msgstr "Free software, under the MIT or Apache 2.0 license, at your option."
 #: app/ui/pages.slint:146
 msgid "LightDeck est un projet indépendant, non affilié à Signify. Philips et Hue sont des marques de Signify."
 msgstr "LightDeck is an independent project, not affiliated with Signify. Philips and Hue are trademarks of Signify."
+
+#: app/ui/link.slint
+msgid "Connexion à {}…"
+msgstr "Connecting to {}…"
+
+#: app/ui/link.slint
+msgid "{} ne répond pas"
+msgstr "{} does not answer"
+
+#: app/ui/link.slint
+msgid "{} a refusé la clé"
+msgstr "{} refused the key"
+
+#: app/ui/link.slint
+msgid "Cette adresse n'est pas valable : saisissez une adresse IP, par exemple 192.168.1.20."
+msgstr "This address is not valid: type an IP address, for example 192.168.1.20."
+
+#: app/ui/link.slint
+msgid "Rien ne répond à cette adresse. Vérifiez qu'elle est juste et que le bridge est allumé."
+msgstr "Nothing answers at this address. Check that it is right and that the bridge is on."
+
+#: app/ui/link.slint
+msgid "L'appareil à cette adresse n'est pas un bridge Hue."
+msgstr "The device at this address is not a Hue bridge."
+
+#: app/ui/link.slint
+msgid "Le bouton n'a pas été pressé à temps."
+msgstr "The button was not pressed in time."
+
+#: app/ui/link.slint
+msgid "Le bridge a refusé la demande."
+msgstr "The bridge refused the request."
+
+#: app/ui/link.slint
+msgid "Le bridge n'a pas pu être enregistré sur cet ordinateur."
+msgstr "The bridge could not be saved on this computer."
+
+#: app/ui/link.slint
+msgid "La recherche sur le réseau n'est pas disponible ici : saisissez l'adresse du bridge."
+msgstr "The network search is not available here: type the bridge's address."
+
+#: app/ui/link.slint
+msgid "Ajouter un bridge"
+msgstr "Add a bridge"
+
+#: app/ui/link.slint
+msgid "LightDeck cherche les bridges Hue sur votre réseau local. Rien ne passe par internet."
+msgstr "LightDeck looks for Hue bridges on your local network. Nothing goes through the internet."
+
+#: app/ui/link.slint
+msgid "Recherche sur le réseau…"
+msgstr "Searching the network…"
+
+#: app/ui/link.slint
+msgid "Aucun bridge trouvé. Vérifiez que cet ordinateur et le bridge sont sur le même réseau, ou saisissez son adresse ci-dessous."
+msgstr "No bridge found. Check that this computer and the bridge are on the same network, or type its address below."
+
+#: app/ui/link.slint
+msgid "Déjà ajouté"
+msgstr "Already added"
+
+#: app/ui/link.slint
+msgid "Appairer de nouveau"
+msgstr "Pair again"
+
+#: app/ui/link.slint
+msgid "Choisir"
+msgstr "Choose"
+
+#: app/ui/link.slint
+msgid "Ou saisissez l'adresse IP du bridge"
+msgstr "Or type the bridge's IP address"
+
+#: app/ui/link.slint
+msgid "Elle figure dans l'application Hue (Réglages, Bridges) ou dans la liste des appareils de votre box."
+msgstr "The Hue app shows it (Settings, Bridges), and so does your router's list of devices."
+
+#: app/ui/link.slint
+msgid "Adresse IP du bridge"
+msgstr "Bridge IP address"
+
+#: app/ui/link.slint
+msgid "Connexion…"
+msgstr "Connecting…"
+
+#: app/ui/link.slint
+msgid "Se connecter"
+msgstr "Connect"
+
+#: app/ui/link.slint
+msgid "Relancer la recherche"
+msgstr "Search again"
+
+#: app/ui/link.slint
+msgid "Annuler"
+msgstr "Cancel"
+
+#: app/ui/link.slint
+msgid "Vérifier le certificat"
+msgstr "Check the certificate"
+
+#: app/ui/link.slint
+msgid "« {} » présente un certificat qu'il a signé lui-même, comme les bridges dont le logiciel n'est pas à jour. LightDeck ne peut pas prouver seul que c'est bien le vôtre."
+msgstr "“{}” presents a certificate it signed itself, as bridges with outdated software do. LightDeck cannot prove on its own that it is yours."
+
+#: app/ui/link.slint
+msgid "Empreinte SHA-256"
+msgstr "SHA-256 fingerprint"
+
+#: app/ui/link.slint
+msgid "Si vous lui faites confiance, LightDeck n'acceptera plus que ce certificat pour ce bridge : une connexion avec un autre sera refusée. Mettre le bridge à jour avec l'application Hue évite cette question."
+msgstr "If you trust it, LightDeck will accept only this certificate for this bridge: a connection with any other will be refused. Updating the bridge with the Hue app avoids this question."
+
+#: app/ui/link.slint
+msgid "Faire confiance"
+msgstr "Trust"
+
+#: app/ui/link.slint
+msgid "Appuyez sur le bouton du bridge"
+msgstr "Press the button on the bridge"
+
+#: app/ui/link.slint
+msgid "Le gros bouton rond sur le dessus de « {} ». Il autorise LightDeck pour cet ordinateur."
+msgstr "The big round button on top of “{}”. It allows LightDeck on this computer."
+
+#: app/ui/link.slint
+msgid "{} s"
+msgstr "{} s"
+
+#: app/ui/link.slint
+msgid "Secondes restantes"
+msgstr "Seconds left"
+
+#: app/ui/link.slint
+msgid "Réessayer"
+msgstr "Try again"
+
+#: app/ui/link.slint
+msgid "Bridges"
+msgstr "Bridges"
+
+#: app/ui/link.slint
+msgid "Ajoutez votre bridge Hue pour commander vos lumières."
+msgstr "Add your Hue bridge to control your lights."
+
+#: app/ui/link.slint
+msgid "LightDeck oubliera sa clé. Le bridge garde son autorisation, que vous pouvez retirer depuis votre compte Hue si vous en avez un."
+msgstr "LightDeck will forget its key. The bridge keeps its authorization, which you can remove from your Hue account if you have one."
+
+#: app/ui/link.slint
+msgid "{} · en cours d'utilisation"
+msgstr "{} · in use"
+
+#: app/ui/link.slint
+msgid "Oublier ce bridge"
+msgstr "Forget this bridge"
+
+#: app/ui/link.slint
+msgid "Utiliser"
+msgstr "Use"
+
+#: app/ui/link.slint
+msgid "Oublier"
+msgstr "Forget"
+
+#: app/ui/link.slint
+msgid "Aucun trousseau système n'est disponible : les clés des bridges sont enregistrées dans un fichier que vous seul pouvez lire."
+msgstr "No system keyring is available: the bridges' keys are saved in a file only you can read."
+
+#: app/ui/link.slint
+msgid "Connecté à {}"
+msgstr "Connected to {}"
+
+#: app/ui/app.slint
+msgid "{n} pièce sur le bridge"
+msgid_plural "{n} pièces sur le bridge"
+msgstr[0] "{n} room on the bridge"
+msgstr[1] "{n} rooms on the bridge"
+
+#: app/ui/app.slint
+msgid "Avec {n} lumière. Leur commande s'affichera ici."
+msgid_plural "Avec {n} lumières. Leur commande s'affichera ici."
+msgstr[0] "With {n} light. Their controls will show here."
+msgstr[1] "With {n} lights. Their controls will show here."
+
+#: app/ui/link.slint
+msgid "Le certificat de {} a changé"
+msgstr "The certificate of {} changed"
+
+#: app/ui/link.slint
+msgid "Le bridge ne reconnaît plus LightDeck. Pour rétablir la connexion, ajoutez-le de nouveau puis choisissez Appairer de nouveau."
+msgstr "The bridge no longer knows LightDeck. To connect again, add it again and choose Pair again."
+
+#: app/ui/link.slint
+msgid "Le bridge présente un autre certificat que celui accepté : LightDeck refuse de s'y connecter. Si vous venez de le mettre à jour ou de le réinitialiser, ajoutez-le de nouveau pour vérifier le nouveau certificat."
+msgstr "The bridge presents another certificate than the one accepted: LightDeck refuses to connect. If you just updated or reset it, add it again to check the new certificate."

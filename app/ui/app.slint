@@ -4,8 +4,9 @@ import { Theme } from "theme.slint";
 import { Icons } from "icons.slint";
 import { Bevel, Groove, Led, NavItem } from "widgets.slint";
 import { EmptyPage, Prefs, SettingsPage } from "pages.slint";
+import { AddBridge, FoundBridge, Link, SavedBridge } from "link.slint";
 
-export { Prefs, Theme }
+export { FoundBridge, Link, Prefs, SavedBridge, Theme }
 
 export component AppWindow inherits Window {
     title: "LightDeck";
@@ -76,21 +77,35 @@ export component AppWindow inherits Window {
                     clicked => { root.page = 5; }
                 }
                 Groove { }
-                HorizontalLayout {
+                // The bridge in use; a click opens its settings.
+                Rectangle {
                     height: 36px;
-                    padding-left: 14px;
-                    spacing: 10px;
-                    alignment: start;
-                    Led {
-                        y: (parent.height - self.height) / 2;
-                        on: false;
+                    border-radius: Theme.radius-small;
+                    background: status-touch.has-hover ? Theme.key-hover : transparent;
+                    accessible-role: button;
+                    accessible-label: Link.status-text;
+                    accessible-action-default => { root.page = 5; }
+                    HorizontalLayout {
+                        padding-left: 14px;
+                        padding-right: 8px;
+                        spacing: 10px;
+                        alignment: start;
+                        Led {
+                            y: (parent.height - self.height) / 2;
+                            on: Link.status != 0;
+                            lit: Link.status-color;
+                        }
+                        Text {
+                            text: Link.status-text;
+                            font-size: 12.5px;
+                            color: Theme.text-dim;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
                     }
-                    Text {
-                        text: @tr("Aucun bridge");
-                        font-size: 12.5px;
-                        color: Theme.text-dim;
-                        vertical-alignment: center;
-                        overflow: elide;
+                    status-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.page = 5; }
                     }
                 }
             }
@@ -123,14 +138,18 @@ export component AppWindow inherits Window {
                 vertical-stretch: 1;
                 if root.page < 5: EmptyPage {
                     icon: root.icons[root.page];
-                    title: [
+                    title: root.page == 0 && Link.status == 2 && Link.rooms > 0
+                        ? @tr("{n} pièce sur le bridge" | "{n} pièces sur le bridge" % Link.rooms)
+                        : [
                         @tr("Aucune pièce pour l'instant"),
                         @tr("Aucune zone pour l'instant"),
                         @tr("Aucune scène pour l'instant"),
                         @tr("Aucune automatisation pour l'instant"),
                         @tr("Aucun appareil pour l'instant")
                     ][root.page];
-                    text: [
+                    text: root.page == 0 && Link.status == 2 && Link.rooms > 0
+                        ? @tr("Avec {n} lumière. Leur commande s'affichera ici." | "Avec {n} lumières. Leur commande s'affichera ici." % Link.lights)
+                        : [
                         @tr("Les pièces de votre bridge Hue s'afficheront ici, avec leurs lumières et leurs scènes favorites."),
                         @tr("Les zones regroupent des lumières de plusieurs pièces, par exemple tout un étage."),
                         @tr("Créez des ambiances lumineuses et rappelez-les en un clic. Elles sont enregistrées dans le bridge."),
@@ -141,5 +160,11 @@ export component AppWindow inherits Window {
                 if root.page == 5: SettingsPage { }
             }
         }
+    }
+    if Link.adding: AddBridge {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
     }
 }

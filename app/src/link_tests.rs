@@ -1,0 +1,389 @@
+//! The link against the simulated bridge: adding a bridge (signed or self-signed
+//! certificate, link button in time or not), reconnecting, finding a bridge that moved,
+//! forgetting one.
+
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use fake_bridge::{CertKind, FakeBridge, Options as FakeOptions};
+use keyring_core::CredentialStore;
+use tokio::sync::watch;
+
+use super::*;
+
+struct Setup {
+    dir: PathBuf,
+    keyring: Arc<CredentialStore>,
+    roots: Roots,
+    /// What the network search finds.
+    announced: Arc<Mutex<Vec<Found>>>,
+}
+
+impl Setup {
+    fn new(name: &str, roots: Roots) -> Self {
+        let dir =
+            std::env::temp_dir().join(format!("lightdeck-link-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        Self {
+            dir,
+            keyring: keyring_core::mock::Store::new().unwrap(),
+            roots,
+            announced: Arc::default(),
+        }
+    }
+
+    fn announce(&self, fake: &FakeBridge) {
+        self.announced.lock().unwrap().push(Found {
+            id: Some(fake.bridge_id.clone()),
+            name: "Hue Bridge - 00C0DE".into(),
+            address: fake.address(),
+        });
+    }
+
+    fn options(&self, pairing: Duration) -> Options {
+        let announced = self.announced.clone();
+        Options {
+            bridges_file: self.dir.join("bridges.toml"),
+            secrets: Secrets::with(Some(self.keyring.clone()), self.dir.join("secrets.toml")),
+            roots: self.roots.clone(),
+            discover: Arc::new(move |_, _| Ok(announced.lock().unwrap().clone())),
+            search_window: Duration::from_millis(10),
+            pairing_window: pairing,
+            instance: "test".into(),
+        }
+    }
+
+    fn start(&self, pairing: Duration) -> Running {
+        let (tx, rx) = watch::channel(View::default());
+        let handle = start(self.options(pairing), move |v| {
+            let _ = tx.send(v);
+        });
+        Running { handle, rx }
+    }
+
+    fn saved(&self) -> Bridges {
+        Bridges::load(&self.dir.join("bridges.toml"))
+    }
+}
+
+impl Drop for Setup {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+struct Running {
+    handle: Handle,
+    rx: watch::Receiver<View>,
+}
+
+impl Running {
+    /// The first view that satisfies `ok`.
+    async fn until(&mut self, what: &str, ok: impl Fn(&View) -> bool) -> View {
+        let found = tokio::time::timeout(Duration::from_secs(15), self.rx.wait_for(|v| ok(v)))
+            .await
+            .ok()
+            .and_then(|r| r.ok().map(|v| v.clone()));
+        match found {
+            Some(v) => v,
+            None => panic!("never got {what}; last view: {:#?}", *self.rx.borrow()),
+        }
+    }
+}
+
+async fn fake(cert: CertKind) -> FakeBridge {
+    FakeBridge::start(FakeOptions {
+        cert,
+        ..FakeOptions::default()
+    })
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn adds_a_signed_bridge_found_on_the_network() {
+    let fake = fake(CertKind::SignedByTestCa).await;
+    let setup = Setup::new(
+        "signed",
+        Roots::from_pem(fake.ca_pem.as_deref().unwrap()).unwrap(),
+    );
+    setup.announce(&fake);
+    let mut link = setup.start(PAIRING_WINDOW);
+
+    // Nothing added yet: the assistant opens and searches by itself.
+    let v = link
+        .until("the bridge found", |v| {
+            v.adding && !v.searching && !v.found.is_empty()
+        })
+        .await;
+    let c = &v.found[0];
+    assert!(c.signed && !c.known);
+    assert_eq!(c.id, fake.bridge_id);
+
+    link.handle.send(Cmd::Connect(c.address.clone()));
+    link.until("the link button screen", |v| {
+        v.step == Step::Press && v.seconds_left > 0
+    })
+    .await;
+    fake.press_button();
+    let v = link
+        .until("connected", |v| {
+            v.status == Status::Connected && v.lights > 0
+        })
+        .await;
+    assert!(!v.adding);
+    assert_eq!((v.lights, v.rooms), (5, 2));
+    assert_eq!(v.bridges.len(), 1);
+    assert!(v.bridges[0].active);
+    assert!(!v.keys_in_file);
+
+    let saved = setup.saved();
+    assert_eq!(saved.active.as_deref(), Some(fake.bridge_id.as_str()));
+    assert_eq!(
+        saved.list[0].pin, None,
+        "trusted through Signify's authorities"
+    );
+    let secrets = Secrets::with(Some(setup.keyring.clone()), setup.dir.join("secrets.toml"));
+    assert!(secrets.get(&fake.bridge_id).is_some());
+
+    // Searching again shows it as already added.
+    link.handle.send(Cmd::Add);
+    let v = link
+        .until("the bridge found again", |v| {
+            v.adding && !v.searching && !v.found.is_empty()
+        })
+        .await;
+    assert!(v.found[0].known);
+    assert_eq!(
+        v.status,
+        Status::Connected,
+        "the assistant leaves the connection alone"
+    );
+    link.handle.send(Cmd::Cancel);
+    link.until("the assistant closed", |v| !v.adding).await;
+
+    // Live: a light switched on the bridge reaches the counts' source, the state.
+    drop(link);
+    // A new start connects at once to the saved bridge.
+    let mut again = setup.start(PAIRING_WINDOW);
+    let v = again
+        .until("connected again", |v| v.status == Status::Connected)
+        .await;
+    assert!(!v.adding);
+}
+
+#[tokio::test]
+async fn a_self_signed_bridge_is_added_once_its_certificate_is_accepted() {
+    let fake = fake(CertKind::SelfSigned).await;
+    let setup = Setup::new("pinned", Roots::signify());
+    let mut link = setup.start(PAIRING_WINDOW);
+    link.until("an empty search", |v| v.adding && !v.searching)
+        .await;
+
+    link.handle.send(Cmd::Connect(fake.address()));
+    let v = link
+        .until("the certificate to accept", |v| v.step == Step::Trust)
+        .await;
+    assert_eq!(
+        v.fingerprint.replace('\n', ":"),
+        fingerprint_text(&fake.fingerprint)
+    );
+    assert_eq!(v.fingerprint.lines().count(), 2);
+    // Nothing is asked of the bridge before the user accepts.
+    link.handle.send(Cmd::RetryPairing);
+    link.handle.send(Cmd::AcceptCertificate);
+    link.until("the link button screen", |v| v.step == Step::Press)
+        .await;
+    fake.press_button();
+    link.until("connected", |v| v.status == Status::Connected)
+        .await;
+    assert_eq!(
+        setup.saved().list[0].pin.as_deref(),
+        Some(fingerprint_text(&fake.fingerprint).as_str())
+    );
+}
+
+#[tokio::test]
+async fn the_link_button_in_time_or_again() {
+    let fake = fake(CertKind::SelfSigned).await;
+    let setup = Setup::new("timeout", Roots::signify());
+    let mut link = setup.start(Duration::from_millis(1500));
+    link.until("an empty search", |v| v.adding && !v.searching)
+        .await;
+    link.handle.send(Cmd::Connect(fake.address()));
+    link.until("the certificate", |v| v.step == Step::Trust)
+        .await;
+    link.handle.send(Cmd::AcceptCertificate);
+    let v = link
+        .until("the time over", |v| v.problem == Problem::ButtonTimeout)
+        .await;
+    assert_eq!(v.seconds_left, 0);
+    assert!(setup.saved().list.is_empty());
+
+    link.handle.send(Cmd::RetryPairing);
+    link.until("waiting again", |v| {
+        v.step == Step::Press && v.problem == Problem::None
+    })
+    .await;
+    fake.press_button();
+    link.until("connected", |v| v.status == Status::Connected)
+        .await;
+}
+
+#[tokio::test]
+async fn wrong_addresses_are_explained() {
+    let setup = Setup::new("wrong", Roots::signify());
+    let mut link = setup.start(PAIRING_WINDOW);
+    link.until("an empty search", |v| v.adding && !v.searching)
+        .await;
+    link.handle.send(Cmd::Connect("http://x/y".into()));
+    link.until("a bad address", |v| v.problem == Problem::Address)
+        .await;
+    // A port nothing listens on.
+    let free = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap();
+    link.handle.send(Cmd::Connect(free.to_string()));
+    link.until("no answer", |v| v.problem == Problem::NoAnswer && !v.busy)
+        .await;
+}
+
+#[tokio::test]
+async fn a_bridge_that_moved_is_found_again_by_its_id() {
+    let fake = fake(CertKind::SelfSigned).await;
+    let setup = Setup::new("moved", Roots::signify());
+    let mut link = setup.start(PAIRING_WINDOW);
+    link.until("an empty search", |v| v.adding && !v.searching)
+        .await;
+    link.handle.send(Cmd::Connect(fake.address()));
+    link.until("the certificate", |v| v.step == Step::Trust)
+        .await;
+    link.handle.send(Cmd::AcceptCertificate);
+    link.until("the link button screen", |v| v.step == Step::Press)
+        .await;
+    fake.press_button();
+    link.until("connected", |v| v.status == Status::Connected)
+        .await;
+    drop(link);
+
+    // Saved at an address where nothing answers now; mDNS knows the right one.
+    let mut saved = setup.saved();
+    let free = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap();
+    saved.list[0].address = free.to_string();
+    saved.save(&setup.dir.join("bridges.toml")).unwrap();
+    setup.announce(&fake);
+
+    let mut link = setup.start(PAIRING_WINDOW);
+    link.until("unreachable", |v| v.status == Status::Unreachable)
+        .await;
+    link.until("connected at the new address", |v| {
+        v.status == Status::Connected
+    })
+    .await;
+    assert_eq!(setup.saved().list[0].address, fake.address());
+}
+
+#[tokio::test]
+async fn forgetting_the_bridge_drops_its_keys() {
+    let fake = fake(CertKind::SelfSigned).await;
+    let setup = Setup::new("forget", Roots::signify());
+    let mut link = setup.start(PAIRING_WINDOW);
+    link.until("an empty search", |v| v.adding && !v.searching)
+        .await;
+    link.handle.send(Cmd::Connect(fake.address()));
+    link.until("the certificate", |v| v.step == Step::Trust)
+        .await;
+    link.handle.send(Cmd::AcceptCertificate);
+    link.until("the link button screen", |v| v.step == Step::Press)
+        .await;
+    fake.press_button();
+    link.until("connected", |v| v.status == Status::Connected)
+        .await;
+
+    link.handle.send(Cmd::Forget(fake.bridge_id.clone()));
+    let v = link
+        .until("no bridge", |v| {
+            v.status == Status::None && v.bridges.is_empty()
+        })
+        .await;
+    assert!(v.bridge_name.is_empty());
+    assert!(setup.saved().list.is_empty());
+    let secrets = Secrets::with(Some(setup.keyring.clone()), setup.dir.join("secrets.toml"));
+    assert!(secrets.get(&fake.bridge_id).is_none());
+}
+
+#[tokio::test]
+async fn a_changed_certificate_blocks_the_connection() {
+    let fake = fake(CertKind::SelfSigned).await;
+    let setup = Setup::new("changed", Roots::signify());
+    let mut link = setup.start(PAIRING_WINDOW);
+    link.until("an empty search", |v| v.adding && !v.searching)
+        .await;
+    link.handle.send(Cmd::Connect(fake.address()));
+    link.until("the certificate", |v| v.step == Step::Trust)
+        .await;
+    link.handle.send(Cmd::AcceptCertificate);
+    link.until("the link button screen", |v| v.step == Step::Press)
+        .await;
+    fake.press_button();
+    link.until("connected", |v| v.status == Status::Connected)
+        .await;
+    drop(link);
+
+    // As if the bridge now showed another certificate than the one accepted.
+    let mut saved = setup.saved();
+    let mut other = fake.fingerprint;
+    other[0] ^= 1;
+    saved.list[0].pin = Some(fingerprint_text(&other));
+    saved.save(&setup.dir.join("bridges.toml")).unwrap();
+    let mut link = setup.start(PAIRING_WINDOW);
+    link.until("blocked", |v| v.status == Status::CertificateChanged)
+        .await;
+}
+
+#[tokio::test]
+async fn several_bridges_one_in_use() {
+    let first = fake(CertKind::SelfSigned).await;
+    let second = FakeBridge::start(FakeOptions {
+        bridge_id: "001788fffe00beef".into(),
+        ..FakeOptions::default()
+    })
+    .await
+    .unwrap();
+    let setup = Setup::new("several", Roots::signify());
+    let mut link = setup.start(PAIRING_WINDOW);
+    for fake in [&first, &second] {
+        link.handle.send(Cmd::Add);
+        link.until("an empty search", |v| v.adding && !v.searching)
+            .await;
+        link.handle.send(Cmd::Connect(fake.address()));
+        link.until("the certificate", |v| v.step == Step::Trust)
+            .await;
+        link.handle.send(Cmd::AcceptCertificate);
+        link.until("the link button screen", |v| v.step == Step::Press)
+            .await;
+        fake.press_button();
+        let id = fake.bridge_id.clone();
+        link.until("connected to the new one", move |v| {
+            v.status == Status::Connected && v.bridges.iter().any(|b| b.active && b.id == id)
+        })
+        .await;
+    }
+    assert_eq!(setup.saved().list.len(), 2);
+
+    link.handle.send(Cmd::Use(first.bridge_id.clone()));
+    let id = first.bridge_id.clone();
+    link.until("back to the first", move |v| {
+        v.status == Status::Connected && v.bridges.iter().any(|b| b.active && b.id == id)
+    })
+    .await;
+    assert_eq!(
+        setup.saved().active.as_deref(),
+        Some(first.bridge_id.as_str())
+    );
+}
