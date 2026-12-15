@@ -12,9 +12,11 @@ Philips and Hue are trademarks of Signify.
 ## Status
 
 In development: LightDeck finds the bridges on the network, adds one (certificate
-check, link button) and stays connected to it; several bridges can be added. The
-control of rooms and lights comes next. See [`docs/PLAN.md`](docs/PLAN.md) for the
-milestones and `CHANGELOG.md`.
+check, link button) and stays connected to it; several bridges can be added. Rooms,
+zones and lights are commanded from the window: on/off, brightness, colour within
+each light's gamut, white temperature and effects; rooms and zones are created,
+renamed and deleted, and lights dragged from one to another. Devices and scenes
+come next. See [`docs/PLAN.md`](docs/PLAN.md) for the milestones and `CHANGELOG.md`.
 
 ## Install
 
@@ -69,6 +71,10 @@ From the assets of a [release](../../releases):
   only with `--pin <fingerprint>`, as `probe` shows it.
 - The icon: edit `assets/icon/icon.svg` (`icon-small.svg` below 32 px), then
   `cargo run -p icon`.
+- Screenshots without a screen, for the checks of `docs/UI-GUIDELINES.md`:
+  `cargo test -p lightdeck shots -- --ignored --test-threads=1` draws every screen of
+  the lights (three sizes, dark and light, French and English) from the simulated
+  bridge's installation into `target/shots/` (BMP).
 - Texts: the interface is written in French; `app/translations/en/LC_MESSAGES/lightdeck.po`
   holds the English (`cargo test` checks every text has its translation).
 
@@ -88,11 +94,11 @@ From the assets of a [release](../../releases):
 
 | Path | Content |
 |---|---|
-| `app` | desktop application (Slint): window, pages, theme, settings, the link with the bridges (`src/link.rs`) |
+| `app` | desktop application (Slint): window, pages, theme, settings, the link with the bridges (`src/link.rs`), the rooms and lights shown with the changes waiting for the bridge (`src/home.rs`, `src/control.rs`) |
 | `app/translations` | the interface's texts in other languages than French (gettext `.po`) |
 | `crates/discovery` | finds bridges on the network (mDNS) |
 | `crates/store` | the bridges added (`bridges.toml`) and their keys (system keyring) |
-| `crates/hue` | client of the bridge's local API (CLIP v2): certificate checks, pairing, resources, commands at the bridge's pace, events |
+| `crates/hue` | client of the bridge's local API (CLIP v2): certificate checks, pairing, resources, commands at the bridge's pace, events, colours (sRGB, xy, gamuts, whites) |
 | `tools/fake-bridge` | a simulated bridge (HTTPS, CLIP v2, event stream, virtual link button) for the tests and for development |
 | `tools/huectl` | command-line client built on `crates/hue` |
 | `tools/icon` | renders the icon (`assets/icon/*.svg`) to PNG and .ico |

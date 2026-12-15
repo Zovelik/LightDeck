@@ -48,6 +48,18 @@ impl State {
         self.get(id)?.get("type")?.as_str()
     }
 
+    /// Merges `patch` into a known resource (as an update event would).
+    pub fn patch(&mut self, id: &str, patch: &Value) {
+        if let Some(known) = self.resources.get_mut(id) {
+            merge(known, patch);
+        }
+    }
+
+    /// Forgets a resource.
+    pub fn remove(&mut self, id: &str) {
+        self.resources.remove(id);
+    }
+
     /// Applies one event of the stream. Updates carry only what changed: they are merged
     /// into what is known.
     pub fn apply(&mut self, event: &Event) {
@@ -128,6 +140,59 @@ impl State {
         self.lights()
             .into_iter()
             .find(|l| l.id == name_or_id || l.metadata.name.eq_ignore_ascii_case(name_or_id))
+    }
+
+    /// The light services of a room (its children are devices) or of a zone (its
+    /// children are lights, or devices), in the order of its children.
+    pub fn lights_of(&self, group_id: &str) -> Vec<String> {
+        let Some(group) = self.one::<Group>(group_id) else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for child in &group.children {
+            match child.rtype.as_str() {
+                "light" => out.push(child.rid.clone()),
+                "device" => {
+                    if let Some(d) = self.one::<Device>(&child.rid) {
+                        out.extend(
+                            d.services
+                                .iter()
+                                .filter(|s| s.rtype == "light")
+                                .map(|s| s.rid.clone()),
+                        );
+                    }
+                }
+                _ => {}
+            }
+        }
+        out.dedup();
+        out
+    }
+
+    /// The `grouped_light` that commands all the lights of a room or zone.
+    pub fn grouped_light_of(&self, group_id: &str) -> Option<String> {
+        self.one::<Group>(group_id)?
+            .services
+            .into_iter()
+            .find(|s| s.rtype == "grouped_light")
+            .map(|s| s.rid)
+    }
+
+    /// The room a device is in, if any (a device is in one room at most).
+    pub fn room_of_device(&self, device_id: &str) -> Option<String> {
+        self.rooms()
+            .into_iter()
+            .find(|r| r.children.iter().any(|c| c.rid == device_id))
+            .map(|r| r.id)
+    }
+
+    /// Whether a device answers on the Zigbee network; true when the bridge does not
+    /// say (a device without Zigbee, or not reported yet).
+    pub fn reachable(&self, device_id: &str) -> bool {
+        self.zigbee_connectivity()
+            .into_iter()
+            .find(|z| z.owner.rid == device_id)
+            .is_none_or(|z| z.status == "connected" || z.status.is_empty())
     }
 
     /// The name of a resource: its own, or its owner's (a light takes its device's).
@@ -217,6 +282,29 @@ mod tests {
         ]);
         assert_eq!(s.name_of("l").as_deref(), Some("Hall"));
         assert_eq!(s.name_of("missing"), None);
+    }
+
+    #[test]
+    fn the_lights_of_rooms_and_zones() {
+        let s = State::from_resources(vec![
+            json!({"id": "d1", "type": "device", "services": [{"rid": "l1", "rtype": "light"},
+                {"rid": "z1", "rtype": "zigbee_connectivity"}]}),
+            json!({"id": "d2", "type": "device", "services": [{"rid": "l2", "rtype": "light"}]}),
+            json!({"id": "z1", "type": "zigbee_connectivity", "owner": {"rid": "d1", "rtype": "device"},
+                   "status": "connectivity_issue"}),
+            json!({"id": "r", "type": "room", "children": [{"rid": "d1", "rtype": "device"},
+                {"rid": "d2", "rtype": "device"}], "services": [{"rid": "g", "rtype": "grouped_light"}]}),
+            json!({"id": "z", "type": "zone", "children": [{"rid": "l2", "rtype": "light"}]}),
+        ]);
+        assert_eq!(s.lights_of("r"), ["l1", "l2"]);
+        assert_eq!(s.lights_of("z"), ["l2"]);
+        assert!(s.lights_of("missing").is_empty());
+        assert_eq!(s.grouped_light_of("r").as_deref(), Some("g"));
+        assert_eq!(s.grouped_light_of("z"), None);
+        assert_eq!(s.room_of_device("d2").as_deref(), Some("r"));
+        assert_eq!(s.room_of_device("d9"), None);
+        assert!(!s.reachable("d1"));
+        assert!(s.reachable("d2"), "nothing said: reachable");
     }
 
     #[test]

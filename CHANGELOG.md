@@ -26,3 +26,16 @@
 - The connection is kept: it resumes after a break, finds a bridge whose address
   changed by its id, and stops with a clear message when the bridge refuses the key
   or shows another certificate than the one accepted.
+- Rooms and zones: a card each, with its switch, its brightness fader and a strip of
+  the colours its lights give; opened, each of its lights with its own switch and
+  fader, and those that do not answer shown dimmed without blocking the others.
+- A colour panel for each light: a colour wheel showing only what the lamp can give
+  (its gamut A, B or C), its white in kelvin, the colours picked recently, and its
+  effects (candle, fire, ...) when it offers them.
+- The window reacts at once: each change shows immediately, blinks while the bridge
+  has not confirmed it, and comes back to what the bridge reports, with a short
+  notice, when the bridge refuses it or does not answer. Sliders send only their
+  latest value, at the pace the bridge accepts.
+- Rooms and zones are created, renamed and deleted (after a confirmation); a light
+  is dragged by its handle onto another room to move it, or onto a zone to add it,
+  and taken out of a zone in one click.

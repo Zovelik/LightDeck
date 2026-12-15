@@ -387,3 +387,172 @@ async fn several_bridges_one_in_use() {
         Some(first.bridge_id.as_str())
     );
 }
+
+/// A link connected to a new simulated bridge, its installation shown.
+async fn connected(name: &str) -> (FakeBridge, Setup, Running) {
+    let fake = fake(CertKind::SignedByTestCa).await;
+    let setup = Setup::new(
+        name,
+        Roots::from_pem(fake.ca_pem.as_deref().unwrap()).unwrap(),
+    );
+    setup.announce(&fake);
+    let mut link = setup.start(PAIRING_WINDOW);
+    let v = link
+        .until("the bridge found", |v| !v.searching && !v.found.is_empty())
+        .await;
+    link.handle.send(Cmd::Connect(v.found[0].address.clone()));
+    link.until("the link button screen", |v| v.step == Step::Press)
+        .await;
+    fake.press_button();
+    link.until("the rooms shown", |v| {
+        v.status == Status::Connected && v.home.rooms.len() == 2
+    })
+    .await;
+    (fake, setup, link)
+}
+
+fn room<'a>(v: &'a View, name: &str) -> &'a home::GroupView {
+    v.home
+        .rooms
+        .iter()
+        .chain(&v.home.zones)
+        .find(|r| r.name == name)
+        .unwrap_or_else(|| panic!("no room {name}"))
+}
+
+#[tokio::test]
+async fn lights_and_rooms_are_commanded() {
+    let (fake, _setup, mut link) = connected("control").await;
+    let v = link.rx.borrow().clone();
+    let kitchen = room(&v, "Kitchen").clone();
+    assert!(!kitchen.on);
+    assert_eq!(kitchen.lights.len(), 2);
+
+    // The room on: shown at once, the bridge confirms, its lights follow.
+    link.handle
+        .send(Cmd::Group(kitchen.grouped.clone(), LightUpdate::on(true)));
+    let v = link
+        .until("the kitchen on, waiting", |v| room(v, "Kitchen").on)
+        .await;
+    assert!(room(&v, "Kitchen").lights.iter().all(|l| l.on), "at once");
+    link.until("confirmed", |v| {
+        let k = room(v, "Kitchen");
+        k.on && !k.pending
+    })
+    .await;
+    assert_eq!(fake.resource(&kitchen.grouped).unwrap()["on"]["on"], true);
+
+    // One light: a colour, then an effect.
+    let counter = kitchen.lights[0].id.clone();
+    link.handle
+        .send(Cmd::Light(counter.clone(), LightUpdate::xy(0.2, 0.3)));
+    link.until("the colour confirmed", |v| {
+        let l = v.home.light(&counter).unwrap();
+        !l.pending && l.xy.is_some_and(|p| (p.x - 0.2).abs() < 0.01) && l.kelvin.is_none()
+    })
+    .await;
+    link.handle
+        .send(Cmd::Light(counter.clone(), LightUpdate::effect("fire")));
+    link.until("the effect confirmed", |v| {
+        let l = v.home.light(&counter).unwrap();
+        !l.pending && l.effect == "fire"
+    })
+    .await;
+
+    // A command the bridge refuses: a notice.
+    link.handle
+        .send(Cmd::Light("no-such-light".into(), LightUpdate::on(true)));
+    link.until("the notice", |v| v.notice == Notice::Refused)
+        .await;
+}
+
+#[tokio::test]
+async fn rooms_are_created_renamed_filled_and_deleted() {
+    let (fake, _setup, mut link) = connected("rooms").await;
+    link.handle.send(Cmd::Create {
+        zone: false,
+        name: "  Office  ".into(),
+    });
+    let v = link
+        .until("the new room", |v| v.home.rooms.len() == 3)
+        .await;
+    let office = room(&v, "Office").clone();
+    assert!(office.lights.is_empty());
+    assert!(!office.grouped.is_empty(), "with its grouped_light");
+
+    link.handle.send(Cmd::Rename {
+        id: office.id.clone(),
+        name: "Study".into(),
+    });
+    link.until("renamed", |v| {
+        v.home.group(&office.id).is_some_and(|g| g.name == "Study")
+    })
+    .await;
+
+    // A light moves in: out of its room, into the new one.
+    let sofa = v
+        .home
+        .rooms
+        .iter()
+        .flat_map(|r| &r.lights)
+        .find(|l| l.name == "Sofa")
+        .unwrap()
+        .id
+        .clone();
+    link.handle.send(Cmd::MoveLight {
+        light: sofa.clone(),
+        to: office.id.clone(),
+    });
+    let v = link
+        .until("moved", |v| {
+            let study = v.home.group(&office.id).unwrap();
+            study.lights.len() == 1 && !study.pending && !room(v, "Living room").pending
+        })
+        .await;
+    assert_eq!(room(&v, "Living room").lights.len(), 2);
+    assert_eq!(
+        fake.resource(&office.id).unwrap()["children"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+
+    // Into the zone, then out of it.
+    let zone = v.home.zones[0].clone();
+    link.handle.send(Cmd::LeaveZone {
+        zone: zone.id.clone(),
+        light: sofa.clone(),
+    });
+    link.until("out of the zone", |v| {
+        let z = v.home.group(&zone.id).unwrap();
+        z.lights.len() == 4 && !z.pending
+    })
+    .await;
+    link.handle.send(Cmd::MoveLight {
+        light: sofa.clone(),
+        to: zone.id.clone(),
+    });
+    link.until("back in the zone", |v| {
+        let z = v.home.group(&zone.id).unwrap();
+        z.lights.len() == 5 && !z.pending
+    })
+    .await;
+
+    link.handle.send(Cmd::Delete(office.id.clone()));
+    let v = link
+        .until("deleted", |v| v.home.group(&office.id).is_none())
+        .await;
+    assert_eq!(v.home.rooms.len(), 2);
+    link.until("gone from the bridge", |_| {
+        fake.resource(&office.id).is_none()
+    })
+    .await;
+}
+
+#[test]
+fn names_as_the_bridge_takes_them() {
+    assert_eq!(clean_name("  Office "), Some("Office".into()));
+    assert_eq!(clean_name("   "), None);
+    assert_eq!(clean_name(&"x".repeat(40)).unwrap().len(), NAME_MAX);
+}

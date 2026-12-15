@@ -4,9 +4,11 @@
 //! - [`Bridge`] talks to it over HTTPS checked as [`tls`] describes: pairing with the
 //!   link button, the resources, commands and the event stream;
 //! - [`State`] keeps every resource in memory, up to date with the events;
-//! - [`Commander`] sends commands at the pace the bridge accepts.
+//! - [`Commander`] sends commands at the pace the bridge accepts;
+//! - [`color`] converts screen colours to the bridge's and keeps them in a light's gamut.
 
 pub mod client;
+pub mod color;
 pub mod commander;
 pub mod error;
 pub mod events;

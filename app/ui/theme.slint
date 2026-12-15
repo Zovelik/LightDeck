@@ -69,6 +69,11 @@ export global Theme {
     out property <color> idle: root.dark ? #4a4f56 : #b3b6ba;
     out property <color> error: #ec6a5b;
 
+    // The whites a lamp gives, warm (left) to cool (right).
+    out property <brush> whites: @linear-gradient(90deg, #ff8a2a 0%, #ffc27a 30%, #ffe9cf 60%, #f4f4ff 80%, #c9d8ff 100%);
+    // What dims a window behind a dialog.
+    out property <color> scrim: root.dark ? #000000a0 : #00000050;
+
     out property <string> font: "Inter";
 
     out property <length> radius: 10px;
