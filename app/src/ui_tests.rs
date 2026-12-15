@@ -199,3 +199,208 @@ fn a_bridge_is_forgotten_only_once_confirmed() {
     click(&ui, &find(&ui, "Oublier ce bridge"));
     assert_eq!(sent(), vec![Cmd::Forget("001788fffe00c0de".into())]);
 }
+
+/// The window connected to the simulated bridge's installation, its commands recorded.
+fn home() -> (
+    AppWindow,
+    impl FnMut() -> Vec<crate::link::Cmd>,
+    crate::home::Home,
+) {
+    use crate::link::{Status, View};
+    let mut ids = fake_bridge::demo::Ids::default();
+    let state =
+        hue::State::from_resources(fake_bridge::demo::resources(&mut ids, "001788fffe00c0de"));
+    let home = crate::home::build(&state, &crate::home::Intents::default());
+    let (ui, sent) = linked(&View {
+        status: Status::Connected,
+        bridge_name: "Hue Bridge".into(),
+        home: home.clone(),
+        ..View::default()
+    });
+    (ui, sent, home)
+}
+
+fn drag(ui: &AppWindow, from: &ElementHandle, to: &ElementHandle) {
+    let centre = |e: &ElementHandle| {
+        let p = e.absolute_position();
+        let s = e.size();
+        LogicalPosition::new(p.x + s.width / 2.0, p.y + s.height / 2.0)
+    };
+    let (a, b) = (centre(from), centre(to));
+    let w = ui.window();
+    let button = PointerEventButton::Left;
+    w.dispatch_event(WindowEvent::PointerMoved { position: a });
+    w.dispatch_event(WindowEvent::PointerPressed {
+        position: a,
+        button,
+    });
+    for k in 1..=4 {
+        let t = k as f32 / 4.0;
+        let p = LogicalPosition::new(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
+        w.dispatch_event(WindowEvent::PointerMoved { position: p });
+    }
+    w.dispatch_event(WindowEvent::PointerReleased {
+        position: b,
+        button,
+    });
+}
+
+#[test]
+fn rooms_switch_dim_and_open() {
+    use crate::link::Cmd;
+    use hue::LightUpdate;
+    let (ui, mut sent, home) = home();
+    let kitchen = home.rooms.iter().find(|r| r.name == "Kitchen").unwrap();
+
+    click(&ui, &find(&ui, "Allumer ou éteindre Kitchen"));
+    assert_eq!(
+        sent(),
+        vec![Cmd::Group(kitchen.grouped.clone(), LightUpdate::on(true))]
+    );
+
+    find(&ui, "Luminosité de Kitchen").set_accessible_value("40");
+    let mut dim = LightUpdate::brightness(40.0);
+    dim.on = Some(hue::model::On { on: true });
+    assert_eq!(sent(), vec![Cmd::Group(kitchen.grouped.clone(), dim)]);
+
+    // Its name opens it, with its lights; back returns to the list.
+    click(&ui, &find(&ui, "Kitchen"));
+    assert_eq!(
+        ui.global::<crate::Home>().get_open_group(),
+        kitchen.id.as_str()
+    );
+    let counter = kitchen.lights.iter().find(|l| l.name == "Counter").unwrap();
+    click(&ui, &find(&ui, "Allumer ou éteindre Counter"));
+    assert_eq!(
+        sent(),
+        vec![Cmd::Light(counter.id.clone(), LightUpdate::on(true))]
+    );
+    click(&ui, &find(&ui, "Retour aux pièces"));
+    assert_eq!(ui.global::<crate::Home>().get_open_group(), "");
+    // Another page closes what was open.
+    click(&ui, &find(&ui, "Kitchen"));
+    click(&ui, &find(&ui, "Zones"));
+    assert_eq!(ui.global::<crate::Home>().get_open_group(), "");
+    assert!(has(&ui, "Ground floor"));
+}
+
+#[test]
+fn a_light_is_dragged_to_another_room() {
+    use crate::link::Cmd;
+    let (ui, mut sent, home) = home();
+    let living = home.rooms.iter().find(|r| r.name == "Living room").unwrap();
+    let kitchen = home.rooms.iter().find(|r| r.name == "Kitchen").unwrap();
+    let sofa = living.lights.iter().find(|l| l.name == "Sofa").unwrap();
+    click(&ui, &find(&ui, "Living room"));
+    assert!(sent().is_empty());
+
+    // Let go anywhere else: nothing.
+    drag(
+        &ui,
+        &find(&ui, "Déplacer Sofa"),
+        &find(&ui, "Allumer ou éteindre Floor lamp"),
+    );
+    assert!(sent().is_empty());
+    // Onto a room: it moves there.
+    let target = ElementHandle::find_by_accessible_label(&ui, "Kitchen")
+        .find(|e| e.accessible_role() == Some(i_slint_backend_testing::AccessibleRole::Text))
+        .expect("the kitchen as a target");
+    drag(&ui, &find(&ui, "Déplacer Sofa"), &target);
+    assert_eq!(
+        sent(),
+        vec![Cmd::MoveLight {
+            light: sofa.id.clone(),
+            to: kitchen.id.clone()
+        }]
+    );
+}
+
+#[test]
+fn the_colour_panel_picks_a_colour_and_an_effect() {
+    use crate::link::Cmd;
+    use hue::LightUpdate;
+    let (ui, mut sent, home) = home();
+    let sofa = home
+        .light(
+            &home
+                .rooms
+                .iter()
+                .flat_map(|r| &r.lights)
+                .find(|l| l.name == "Sofa")
+                .unwrap()
+                .id,
+        )
+        .unwrap()
+        .clone();
+    click(&ui, &find(&ui, "Living room"));
+    click(&ui, &find(&ui, "Couleur de Sofa"));
+    assert_eq!(
+        ui.global::<crate::Home>().get_open_light(),
+        sofa.id.as_str()
+    );
+
+    let mut candle = LightUpdate::effect("candle");
+    candle.on = Some(hue::model::On { on: true });
+    click(&ui, &find(&ui, "Bougie"));
+    assert_eq!(sent(), vec![Cmd::Light(sofa.id.clone(), candle)]);
+
+    // The middle of the wheel: white, within the gamut.
+    assert!(!has(&ui, "Couleur récente 1"));
+    click(&ui, &find(&ui, "Roue des couleurs"));
+    let cmds = sent();
+    let Some(Cmd::Light(id, u)) = cmds.first() else {
+        panic!("no colour sent: {cmds:?}");
+    };
+    assert_eq!(id, &sofa.id);
+    let xy = u.color.unwrap().xy;
+    assert!(
+        (xy.x - 0.3227).abs() < 0.01 && (xy.y - 0.329).abs() < 0.01,
+        "{xy:?}"
+    );
+    assert!(has(&ui, "Couleur récente 1"), "remembered once let go");
+
+    click(&ui, &find(&ui, "Fermer"));
+    assert_eq!(ui.global::<crate::Home>().get_open_light(), "");
+}
+
+#[test]
+fn a_room_is_created_renamed_and_deleted_after_a_confirmation() {
+    use crate::link::Cmd;
+    let (ui, mut sent, home) = home();
+    click(&ui, &find(&ui, "Nouvelle pièce"));
+    find(&ui, "Nom").set_accessible_value("Office");
+    click(&ui, &find(&ui, "Créer"));
+    assert_eq!(
+        sent(),
+        vec![Cmd::Create {
+            zone: false,
+            name: "Office".into()
+        }]
+    );
+    assert!(!has(&ui, "Créer"), "the dialog closed");
+
+    let kitchen = home.rooms.iter().find(|r| r.name == "Kitchen").unwrap();
+    click(&ui, &find(&ui, "Kitchen"));
+    click(&ui, &find(&ui, "Renommer"));
+    find(&ui, "Nom").set_accessible_value("Cuisine");
+    let rename = ElementHandle::find_by_accessible_label(&ui, "Renommer")
+        .last()
+        .unwrap();
+    click(&ui, &rename);
+    assert_eq!(
+        sent(),
+        vec![Cmd::Rename {
+            id: kitchen.id.clone(),
+            name: "Cuisine".into()
+        }]
+    );
+
+    click(&ui, &find(&ui, "Supprimer"));
+    assert!(sent().is_empty(), "a confirmation first");
+    let confirm = ElementHandle::find_by_accessible_label(&ui, "Supprimer")
+        .last()
+        .unwrap();
+    click(&ui, &confirm);
+    assert_eq!(sent(), vec![Cmd::Delete(kitchen.id.clone())]);
+    assert_eq!(ui.global::<crate::Home>().get_open_group(), "");
+}

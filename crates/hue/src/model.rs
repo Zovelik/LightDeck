@@ -86,6 +86,18 @@ pub struct Light {
     pub dimming: Option<Dimming>,
     pub color_temperature: Option<ColorTemperature>,
     pub color: Option<Color>,
+    /// Absent on lamps without effects.
+    pub effects: Option<Effects>,
+}
+
+/// The effects a light offers (candle, fire, ...) and the one it shows.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct Effects {
+    /// Always with "no_effect" first on the bridge.
+    pub effect_values: Vec<String>,
+    /// The effect shown, "no_effect" when none.
+    pub status: String,
 }
 
 /// All the lights of a room or a zone, controlled together.
@@ -234,6 +246,8 @@ pub struct LightUpdate {
     pub color_temperature: Option<MirekUpdate>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub color: Option<ColorUpdate>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub effects: Option<EffectUpdate>,
     /// The transition, in milliseconds.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dynamics: Option<Dynamics>,
@@ -247,6 +261,11 @@ pub struct MirekUpdate {
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct ColorUpdate {
     pub xy: Xy,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct EffectUpdate {
+    pub effect: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -287,6 +306,16 @@ impl LightUpdate {
                     x: x.clamp(0.0, 1.0),
                     y: y.clamp(0.0, 1.0),
                 },
+            }),
+            ..Self::default()
+        }
+    }
+
+    /// An effect by its name on the bridge ("candle", "fire", ...; "no_effect" stops it).
+    pub fn effect(name: &str) -> Self {
+        Self {
+            effects: Some(EffectUpdate {
+                effect: name.to_owned(),
             }),
             ..Self::default()
         }
@@ -349,6 +378,21 @@ mod tests {
             LightUpdate::xy(0.5, 1.5).to_json(),
             json!({"color": {"xy": {"x": 0.5, "y": 1.0}}})
         );
+        assert_eq!(
+            LightUpdate::effect("candle").to_json(),
+            json!({"effects": {"effect": "candle"}})
+        );
+    }
+
+    #[test]
+    fn effects_read() {
+        let l: Light = serde_json::from_value(json!({"id": "a",
+            "effects": {"effect_values": ["no_effect", "candle", "fire"], "status": "fire",
+                        "status_values": ["no_effect", "candle", "fire"]}}))
+        .unwrap();
+        let e = l.effects.unwrap();
+        assert_eq!(e.effect_values, ["no_effect", "candle", "fire"]);
+        assert_eq!(e.status, "fire");
     }
 
     #[test]

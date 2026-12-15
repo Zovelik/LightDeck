@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 pub struct Ids(u64);
 
 impl Ids {
-    pub fn next(&mut self) -> String {
+    pub fn fresh(&mut self) -> String {
         self.0 += 1;
         format!("{:08x}-0000-4000-8000-{:012x}", 0x11d3_c0de_u32, self.0)
     }
@@ -26,7 +26,7 @@ pub fn lamp(
     on: bool,
     bri: f64,
 ) -> (String, String) {
-    let (dev, light, zc) = (ids.next(), ids.next(), ids.next());
+    let (dev, light, zc) = (ids.fresh(), ids.fresh(), ids.fresh());
     out.push(json!({
         "id": dev, "type": "device",
         "metadata": {"name": name, "archetype": "sultan_bulb"},
@@ -46,6 +46,8 @@ pub fn lamp(
             "gamut": {"red": {"x": 0.6915, "y": 0.3083}, "green": {"x": 0.17, "y": 0.7},
                       "blue": {"x": 0.1532, "y": 0.0475}}},
         "dynamics": {"status": "none", "speed": 0.0},
+        "effects": {"effect_values": ["no_effect", "candle", "fire", "sparkle"],
+            "status": "no_effect", "status_values": ["no_effect", "candle", "fire", "sparkle"]},
         "mode": "normal"
     }));
     out.push(json!({
@@ -58,7 +60,7 @@ pub fn lamp(
 /// Every resource of the simulated bridge, for the bridge `bridge_id`.
 pub fn resources(ids: &mut Ids, bridge_id: &str) -> Vec<Value> {
     let mut out = Vec::new();
-    let (bdev, bres, disco) = (ids.next(), ids.next(), ids.next());
+    let (bdev, bres, disco) = (ids.fresh(), ids.fresh(), ids.fresh());
     out.push(json!({
         "id": bdev, "type": "device",
         "metadata": {"name": "Hue Bridge", "archetype": "bridge_v2"},
@@ -86,7 +88,7 @@ pub fn resources(ids: &mut Ids, bridge_id: &str) -> Vec<Value> {
             devices.push(d);
             lights.push(l);
         }
-        let (room, group) = (ids.next(), ids.next());
+        let (room, group) = (ids.fresh(), ids.fresh());
         out.push(json!({
             "id": room, "type": "room",
             "metadata": {"name": name, "archetype": archetype},
@@ -118,7 +120,7 @@ pub fn resources(ids: &mut Ids, bridge_id: &str) -> Vec<Value> {
         &[("Counter", false, 100.0), ("Pendant", false, 70.0)],
     );
 
-    let (zone, zgroup) = (ids.next(), ids.next());
+    let (zone, zgroup) = (ids.fresh(), ids.fresh());
     let all: Vec<&String> = living_lights.iter().chain(&kitchen_lights).collect();
     out.push(json!({
         "id": zone, "type": "zone",
@@ -139,7 +141,7 @@ pub fn resources(ids: &mut Ids, bridge_id: &str) -> Vec<Value> {
                  bri: f64,
                  mirek: u16| {
         json!({
-            "id": ids.next(), "type": "scene",
+            "id": ids.fresh(), "type": "scene",
             "metadata": {"name": name},
             "group": r(group, gtype),
             "actions": lights.iter().map(|l| json!({
@@ -157,7 +159,7 @@ pub fn resources(ids: &mut Ids, bridge_id: &str) -> Vec<Value> {
     out.push(scene(ids, "Concentrate", &kitchen, "room", &kl, 100.0, 233));
     out.push(scene(ids, "Evening", &zone, "zone", &all, 40.0, 400));
 
-    let script = ids.next();
+    let script = ids.fresh();
     out.push(json!({
         "id": script, "type": "behavior_script",
         "description": "Get your body in the mood to wake up by fading on the lights in the morning.",
@@ -167,7 +169,7 @@ pub fn resources(ids: &mut Ids, bridge_id: &str) -> Vec<Value> {
         "supported_features": []
     }));
     out.push(json!({
-        "id": ids.next(), "type": "behavior_instance",
+        "id": ids.fresh(), "type": "behavior_instance",
         "script_id": script, "enabled": true,
         "configuration": {"when": {"time_point": {"type": "time", "time": {"hour": 7, "minute": 0}},
                                    "recurrence_days": ["monday", "tuesday", "wednesday", "thursday", "friday"]},

@@ -10,7 +10,7 @@
 //! Its certificate is self-signed like an old bridge's, or signed by a test authority
 //! of its own like a recent one's (then [`FakeBridge::ca_pem`] gives the authority).
 
-mod demo;
+pub mod demo;
 
 use std::collections::HashSet;
 use std::convert::Infallible;
@@ -436,6 +436,22 @@ fn change_light(resources: &mut [Value], id: &str, patch: &Value) -> Option<Valu
             changed[k] = v.clone();
         }
     }
+    // As a bridge does: a colour ends the white, a white makes the temperature valid,
+    // and the effect asked becomes the one shown.
+    if patch.get("color").is_some() && patch.get("color_temperature").is_none() {
+        let ct = json!({"mirek": null, "mirek_valid": false});
+        merge(&mut light["color_temperature"], &ct);
+        changed["color_temperature"] = ct;
+    }
+    if patch.pointer("/color_temperature/mirek").is_some() {
+        light["color_temperature"]["mirek_valid"] = json!(true);
+        changed["color_temperature"]["mirek_valid"] = json!(true);
+    }
+    if let Some(effect) = patch.pointer("/effects/effect") {
+        let e = json!({"status": effect});
+        merge(&mut light["effects"], &e);
+        changed["effects"] = e;
+    }
     Some(changed)
 }
 
@@ -463,6 +479,9 @@ async fn change(
             return not_found();
         };
         match rtype.as_str() {
+            "light" => {
+                events.extend(change_light(&mut m.resources, &id, &body));
+            }
             "grouped_light" => {
                 let owner = m.resources[pos]["owner"]["rid"]
                     .as_str()
@@ -496,13 +515,15 @@ async fn change(
                 merge(&mut m.resources[pos], &patch);
             }
         }
-        let mut own = body.clone();
-        own["id"] = json!(id);
-        own["type"] = json!(rtype);
-        if search {
-            own = json!({"id": id, "type": rtype, "status": "active"});
+        if rtype != "light" {
+            let mut own = body.clone();
+            own["id"] = json!(id);
+            own["type"] = json!(rtype);
+            if search {
+                own = json!({"id": id, "type": rtype, "status": "active"});
+            }
+            events.push(own);
         }
-        events.push(own);
     }
     app.publish("update", events);
     if search {
@@ -563,16 +584,31 @@ async fn create(
             &["cannot create this resource"],
         );
     }
-    let resource = {
+    let added = {
         let mut m = app.model.lock().unwrap();
         let mut r = body.clone();
-        r["id"] = json!(m.ids.next());
+        let id = m.ids.fresh();
+        r["id"] = json!(id);
         r["type"] = json!(rtype);
-        m.resources.push(r.clone());
-        r
+        let mut added = Vec::new();
+        // A room or zone comes with the grouped_light that commands its lights.
+        if matches!(rtype.as_str(), "room" | "zone") {
+            let group = m.ids.fresh();
+            r["services"] = json!([{"rid": group, "rtype": "grouped_light"}]);
+            if r.get("children").is_none() {
+                r["children"] = json!([]);
+            }
+            added.push(json!({
+                "id": group, "type": "grouped_light", "owner": {"rid": id, "rtype": rtype},
+                "on": {"on": false}, "dimming": {"brightness": 0.0}
+            }));
+        }
+        added.insert(0, r);
+        m.resources.extend(added.iter().cloned());
+        added
     };
-    let id = resource["id"].clone();
-    app.publish("add", vec![resource]);
+    let id = added[0]["id"].clone();
+    app.publish("add", added);
     clip(
         StatusCode::OK,
         vec![json!({"rid": id, "rtype": rtype})],
@@ -598,6 +634,7 @@ async fn remove(
             &["cannot delete this resource"],
         );
     }
+    let mut gone = vec![json!({"id": id, "type": rtype})];
     {
         let mut m = app.model.lock().unwrap();
         let before = m.resources.len();
@@ -606,8 +643,16 @@ async fn remove(
         if m.resources.len() == before {
             return not_found();
         }
+        // A room's or zone's grouped_light goes with it.
+        m.resources.retain(|r| {
+            let owned = r["type"] == "grouped_light" && r["owner"]["rid"] == id.as_str();
+            if owned {
+                gone.push(json!({"id": r["id"], "type": "grouped_light"}));
+            }
+            !owned
+        });
     }
-    app.publish("delete", vec![json!({"id": id, "type": rtype})]);
+    app.publish("delete", gone);
     clip(
         StatusCode::OK,
         vec![json!({"rid": id, "rtype": rtype})],

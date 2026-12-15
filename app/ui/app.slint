@@ -5,8 +5,9 @@ import { Icons } from "icons.slint";
 import { Bevel, Groove, Led, NavItem } from "widgets.slint";
 import { EmptyPage, Prefs, SettingsPage } from "pages.slint";
 import { AddBridge, FoundBridge, Link, SavedBridge } from "link.slint";
+import { GroupItem, GroupsPage, Home, LightItem, LightPanel, NoticeBar, Tint } from "home.slint";
 
-export { FoundBridge, Link, Prefs, SavedBridge, Theme }
+export { FoundBridge, GroupItem, Home, LightItem, Link, Prefs, SavedBridge, Theme, Tint }
 
 export component AppWindow inherits Window {
     title: "LightDeck";
@@ -30,6 +31,16 @@ export component AppWindow inherits Window {
         @tr("Réglages")
     ];
     property <[string]> icons: [Icons.rooms, Icons.zones, Icons.scenes, Icons.automations, Icons.devices];
+
+    // Another page: whatever was open closes.
+    function go(page: int) {
+        root.page = page;
+        if Home.open-group != "" || Home.open-light != "" {
+            Home.open-group = "";
+            Home.open-light = "";
+            Home.opened();
+        }
+    }
 
 
     HorizontalLayout {
@@ -67,14 +78,14 @@ export component AppWindow inherits Window {
                     text: title;
                     icon: root.icons[i];
                     current: root.page == i;
-                    clicked => { root.page = i; }
+                    clicked => { root.go(i); }
                 }
                 Rectangle { vertical-stretch: 1; }
                 NavItem {
                     text: root.titles[5];
                     icon: Icons.settings;
                     current: root.page == 5;
-                    clicked => { root.page = 5; }
+                    clicked => { root.go(5); }
                 }
                 Groove { }
                 // The bridge in use; a click opens its settings.
@@ -84,7 +95,7 @@ export component AppWindow inherits Window {
                     background: status-touch.has-hover ? Theme.key-hover : transparent;
                     accessible-role: button;
                     accessible-label: Link.status-text;
-                    accessible-action-default => { root.page = 5; }
+                    accessible-action-default => { root.go(5); }
                     HorizontalLayout {
                         padding-left: 14px;
                         padding-right: 8px;
@@ -105,7 +116,7 @@ export component AppWindow inherits Window {
                     }
                     status-touch := TouchArea {
                         mouse-cursor: pointer;
-                        clicked => { root.page = 5; }
+                        clicked => { root.go(5); }
                     }
                 }
             }
@@ -136,20 +147,19 @@ export component AppWindow inherits Window {
             Rectangle { height: 20px; }
             Rectangle {
                 vertical-stretch: 1;
-                if root.page < 5: EmptyPage {
+                if root.page <= 1 && Link.status == 2: GroupsPage {
+                    zone: root.page == 1;
+                }
+                if (root.page <= 1 && Link.status != 2) || (root.page > 1 && root.page < 5): EmptyPage {
                     icon: root.icons[root.page];
-                    title: root.page == 0 && Link.status == 2 && Link.rooms > 0
-                        ? @tr("{n} pièce sur le bridge" | "{n} pièces sur le bridge" % Link.rooms)
-                        : [
+                    title: [
                         @tr("Aucune pièce pour l'instant"),
                         @tr("Aucune zone pour l'instant"),
                         @tr("Aucune scène pour l'instant"),
                         @tr("Aucune automatisation pour l'instant"),
                         @tr("Aucun appareil pour l'instant")
                     ][root.page];
-                    text: root.page == 0 && Link.status == 2 && Link.rooms > 0
-                        ? @tr("Avec {n} lumière. Leur commande s'affichera ici." | "Avec {n} lumières. Leur commande s'affichera ici." % Link.lights)
-                        : [
+                    text: [
                         @tr("Les pièces de votre bridge Hue s'afficheront ici, avec leurs lumières et leurs scènes favorites."),
                         @tr("Les zones regroupent des lumières de plusieurs pièces, par exemple tout un étage."),
                         @tr("Créez des ambiances lumineuses et rappelez-les en un clic. Elles sont enregistrées dans le bridge."),
@@ -160,6 +170,16 @@ export component AppWindow inherits Window {
                 if root.page == 5: SettingsPage { }
             }
         }
+    }
+    if Home.open-light != "" && Link.status == 2: LightPanel {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+    }
+    NoticeBar {
+        x: 236px + (root.width - 236px - self.width) / 2;
+        y: root.height - self.height - 20px;
     }
     if Link.adding: AddBridge {
         x: 0px;

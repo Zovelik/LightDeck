@@ -1,0 +1,1148 @@
+// The rooms and zones of the active bridge, their lights and the colour panel: what the
+// Rust side (src/control.rs) tells the window, and the pages that command them.
+
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+import { Bevel, Button, Field, Groove, Icon, IconButton, Led, Lens, Slider, Switch } from "widgets.slint";
+
+// Two colours a stretch of a room's colour strip goes between.
+export struct Tint {
+    from: color,
+    to: color,
+}
+
+export struct LightItem {
+    id: string,
+    name: string,
+    on: bool,
+    reachable: bool,
+    dimmable: bool,
+    // 0 to 100.
+    brightness: float,
+    // The colour it gives, at full brightness.
+    colour: color,
+    has-colour: bool,
+    has-white: bool,
+    // It shows a white (rather than a colour).
+    white: bool,
+    kelvin: int,
+    kelvin-min: int,
+    kelvin-max: int,
+    // Where its colour sits on the wheel, 0 to 1 across.
+    wheel-x: float,
+    wheel-y: float,
+    // The effects it offers, "" (none) first; empty when it offers none.
+    effects: [string],
+    // The effect shown, "" when none.
+    effect: string,
+    // A change waits for the bridge.
+    pending: bool,
+}
+
+export struct GroupItem {
+    id: string,
+    // The grouped_light commanding its lights; "" when there is none.
+    grouped: string,
+    name: string,
+    zone: bool,
+    on: bool,
+    brightness: float,
+    dimmable: bool,
+    count: int,
+    unreachable: int,
+    tints: [Tint],
+    pending: bool,
+}
+
+export global Home {
+    in property <[GroupItem]> rooms;
+    in property <[GroupItem]> zones;
+    // The room or zone open, "" for the list; and what it holds.
+    in-out property <string> open-group;
+    in property <GroupItem> group;
+    in property <[LightItem]> lights;
+    // The light whose colour panel is open, "" when none.
+    in-out property <string> open-light;
+    in property <LightItem> light;
+    // The colour wheel within the open light's gamut.
+    in property <image> wheel;
+    in property <[color]> recent;
+    // 0 none, 1 refused, 2 no answer, 3 no bridge connected; and what it is about.
+    in property <int> notice;
+    in property <string> notice-about;
+
+    // open-group or open-light changed.
+    callback opened();
+    callback group-on(string, bool);
+    callback group-brightness(string, float);
+    callback light-on(string, bool);
+    callback light-brightness(string, float);
+    callback light-kelvin(string, int);
+    // A point of the wheel while it is dragged (0 to 1 across), then let go.
+    callback light-pick(string, float, float);
+    callback light-picked(string);
+    callback light-swatch(string, color);
+    callback light-effect(string, string);
+    callback create(bool, string);
+    callback rename(string, string);
+    callback delete(string);
+    callback move-light(string, string);
+    callback leave-zone(string, string);
+
+    public pure function effect-name(e: string) -> string {
+        e == "" ? @tr("Aucun")
+        : e == "candle" ? @tr("Bougie")
+        : e == "fire" ? @tr("Feu")
+        : e == "prism" ? @tr("Prisme")
+        : e == "sparkle" ? @tr("Étincelles")
+        : e == "opal" ? @tr("Opale")
+        : e == "glisten" ? @tr("Scintillement")
+        : e == "underwater" ? @tr("Sous l'eau")
+        : e == "cosmos" ? @tr("Cosmos")
+        : e == "sunbeam" ? @tr("Rayon de soleil")
+        : e == "enchant" ? @tr("Enchantement")
+        : e
+    }
+
+    out property <string> notice-text: root.notice == 1
+        ? (root.notice-about == "" ? @tr("Le bridge a refusé la commande.") : @tr("Le bridge a refusé la commande pour « {} ».", root.notice-about))
+        : root.notice == 2
+        ? (root.notice-about == "" ? @tr("Le bridge ne répond pas : la commande n'est pas passée.") : @tr("Le bridge ne répond pas : la commande pour « {} » n'est pas passée.", root.notice-about))
+        : root.notice == 3 ? @tr("Aucun bridge n'est connecté.")
+        : "";
+}
+
+// A blinking amber lamp while a change waits for the bridge.
+component Pending inherits Led {
+    in property <bool> waiting;
+    on: self.waiting && mod(animation-tick(), 800ms) < 400ms;
+    opacity: self.waiting ? 1 : 0;
+    animate opacity { duration: 200ms; }
+}
+
+// A strip sunk into the panel, showing the colours of the lights that are on.
+component TintStrip inherits Rectangle {
+    in property <[Tint]> tints;
+    in property <bool> on;
+    height: 26px;
+    border-radius: 6px;
+    background: Theme.well;
+    border-width: 1px;
+    border-color: Theme.edge;
+    clip: true;
+    HorizontalLayout {
+        padding: 3px;
+        for t in root.tints: Rectangle {
+            horizontal-stretch: 1;
+            background: @linear-gradient(90deg, t.from 0%, t.to 100%);
+            opacity: root.on ? 1 : 0.18;
+            animate opacity { duration: 200ms; }
+        }
+    }
+    if root.tints.length == 0: Text {
+        text: @tr("Tout est éteint");
+        font-size: 12px;
+        color: Theme.text-off;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    // The glass over it: lit at the top, shaded under the well's edge.
+    Rectangle {
+        y: 1px;
+        x: 4px;
+        width: parent.width - 8px;
+        height: 1px;
+        background: Theme.well-shade;
+    }
+    Rectangle {
+        y: 3px;
+        x: 3px;
+        width: parent.width - 6px;
+        height: (parent.height - 6px) / 2;
+        border-radius: 3px;
+        background: @linear-gradient(180deg, #ffffff22 0%, #ffffff00 100%);
+    }
+}
+
+// A raised panel.
+component Panel inherits Rectangle {
+    background: Theme.panel;
+    border-radius: Theme.radius;
+    border-width: 1px;
+    border-color: Theme.edge;
+    drop-shadow-color: Theme.shadow;
+    drop-shadow-offset-y: 3px;
+    drop-shadow-blur: 10px;
+    Bevel { x: 8px; width: root.width - 16px; }
+}
+
+// A well sunk into a panel.
+component Well inherits Rectangle {
+    border-radius: Theme.radius-small;
+    background: Theme.well;
+    border-width: 1px;
+    border-color: Theme.edge;
+    Rectangle {
+        x: 6px;
+        y: 1px;
+        width: parent.width - 12px;
+        height: 1px;
+        background: Theme.well-shade;
+    }
+    Rectangle {
+        x: 8px;
+        y: parent.height;
+        width: parent.width - 16px;
+        height: 1px;
+        background: Theme.groove-light;
+    }
+    @children
+}
+
+// One room or zone in the list: open it by its name, switch it, dim it.
+component GroupCard inherits Panel {
+    in property <GroupItem> group;
+    callback open();
+
+    VerticalLayout {
+        padding: 16px;
+        padding-top: 14px;
+        spacing: 12px;
+        HorizontalLayout {
+            spacing: 10px;
+            height: 26px;
+            Rectangle {
+                horizontal-stretch: 1;
+                border-radius: Theme.radius-small;
+                background: open-touch.has-hover ? Theme.key-hover : transparent;
+                accessible-role: button;
+                accessible-label: root.group.name;
+                accessible-action-default => { root.open(); }
+                HorizontalLayout {
+                    padding-left: 4px;
+                    spacing: 8px;
+                    Text {
+                        horizontal-stretch: 1;
+                        text: root.group.name;
+                        font-size: 15px;
+                        font-weight: 600;
+                        color: Theme.text;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    Pending {
+                        y: (parent.height - self.height) / 2;
+                        waiting: root.group.pending;
+                    }
+                    Icon {
+                        y: (parent.height - self.height) / 2;
+                        icon: Icons.forward;
+                        size: 16px;
+                        color: open-touch.has-hover ? Theme.accent : Theme.text-off;
+                    }
+                }
+                open-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.open(); }
+                }
+            }
+            Switch {
+                y: (parent.height - self.height) / 2;
+                on: root.group.on;
+                enabled: root.group.grouped != "";
+                accessible-name: @tr("Allumer ou éteindre {}", root.group.name);
+                toggled(on) => { Home.group-on(root.group.grouped, on); }
+            }
+        }
+        TintStrip {
+            tints: root.group.tints;
+            on: root.group.on;
+        }
+        Slider {
+            value: root.group.on ? root.group.brightness : 0;
+            enabled: root.group.grouped != "" && root.group.dimmable;
+            accessible-name: @tr("Luminosité de {}", root.group.name);
+            moved(v) => { Home.group-brightness(root.group.grouped, v); }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Text {
+                text: @tr("{n} lumière" | "{n} lumières" % root.group.count);
+                font-size: 12.5px;
+                color: Theme.text-dim;
+                overflow: elide;
+            }
+            if root.group.unreachable > 0: Text {
+                text: @tr("{n} injoignable" | "{n} injoignables" % root.group.unreachable);
+                font-size: 12.5px;
+                color: Theme.error;
+                overflow: elide;
+            }
+            Rectangle { horizontal-stretch: 1; }
+            Text {
+                text: root.group.on && root.group.dimmable ? @tr("{} %", round(root.group.brightness)) : "";
+                font-size: 12.5px;
+                color: Theme.text-dim;
+            }
+        }
+    }
+}
+
+// Asks a name: for a new room or zone, or to rename one.
+component NameDialog inherits Rectangle {
+    in property <string> title;
+    in property <string> initial;
+    in property <string> action;
+    callback done(string);
+    callback cancel();
+
+    background: Theme.scrim;
+    TouchArea { }
+    panel := Rectangle {
+        width: min(440px, root.width - 64px);
+        height: content.preferred-height;
+        background: Theme.panel;
+        border-radius: Theme.radius + 2px;
+        border-width: 1px;
+        border-color: Theme.edge;
+        drop-shadow-color: #000000a0;
+        drop-shadow-offset-y: 10px;
+        drop-shadow-blur: 36px;
+        Bevel { x: 10px; width: panel.width - 20px; }
+        content := VerticalLayout {
+            padding: 24px;
+            spacing: 16px;
+            Text {
+                text: root.title;
+                font-size: 19px;
+                font-weight: 600;
+                color: Theme.text;
+            }
+            name := Field {
+                text: root.initial;
+                placeholder: @tr("Par exemple : Bureau");
+                accessible-name: @tr("Nom");
+                accepted => { if self.text != "" { root.done(self.text); } }
+                init => { self.focus-input(); }
+            }
+            Text {
+                text: @tr("32 caractères au plus.");
+                font-size: 12.5px;
+                color: Theme.text-dim;
+            }
+            HorizontalLayout {
+                spacing: 10px;
+                alignment: end;
+                Button {
+                    text: @tr("Annuler");
+                    clicked => { root.cancel(); }
+                }
+                Button {
+                    text: root.action;
+                    primary: true;
+                    enabled: name.text != "";
+                    clicked => { root.done(name.text); }
+                }
+            }
+        }
+    }
+}
+
+// One light of the room or zone open: a handle to drag it to another room or zone, its
+// lens, its switch and brightness, and its colour panel.
+component LightRow inherits Panel {
+    in property <LightItem> light;
+    // In a zone: it can be taken out.
+    in property <bool> in-zone;
+    // The handle pressed, moved (window coordinates) and let go.
+    callback grab(length, length);
+    callback drag(length, length);
+    callback drop();
+
+    height: 64px;
+    border-radius: Theme.radius-small + 2px;
+    drop-shadow-blur: 6px;
+    drop-shadow-offset-y: 2px;
+
+    HorizontalLayout {
+        padding-left: 6px;
+        padding-right: 14px;
+        spacing: 12px;
+        grip := Rectangle {
+            width: 26px;
+            border-radius: Theme.radius-small;
+            background: grip-touch.has-hover || grip-touch.pressed ? Theme.key-hover : transparent;
+            accessible-role: button;
+            accessible-label: @tr("Déplacer {}", root.light.name);
+            Icon {
+                icon: Icons.grip;
+                size: 18px;
+                color: grip-touch.pressed ? Theme.accent : Theme.text-off;
+            }
+            grip-touch := TouchArea {
+                mouse-cursor: self.pressed ? MouseCursor.grabbing : MouseCursor.grab;
+                pointer-event(e) => {
+                    if e.button == PointerEventButton.left && e.kind == PointerEventKind.down {
+                        root.grab(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                    }
+                    if e.button == PointerEventButton.left && e.kind == PointerEventKind.up {
+                        root.drop();
+                    }
+                }
+                moved => {
+                    if self.pressed {
+                        root.drag(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                    }
+                }
+            }
+        }
+        Lens {
+            y: (parent.height - self.height) / 2;
+            colour: root.light.colour;
+            on: root.light.on && root.light.reachable;
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 3px;
+            opacity: root.light.reachable ? 1 : 0.55;
+            HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    text: root.light.name;
+                    font-size: 14px;
+                    font-weight: 600;
+                    color: Theme.text;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                }
+                Pending {
+                    y: (parent.height - self.height) / 2;
+                    waiting: root.light.pending;
+                }
+            }
+            Text {
+                text: !root.light.reachable ? @tr("Injoignable")
+                    : !root.light.on ? @tr("Éteinte")
+                    : root.light.effect != "" ? Home.effect-name(root.light.effect)
+                    : root.light.white ? @tr("Blanc {} K", root.light.kelvin)
+                    : root.light.has-colour ? @tr("Couleur")
+                    : @tr("Allumée");
+                font-size: 12.5px;
+                color: root.light.reachable ? Theme.text-dim : Theme.error;
+                overflow: elide;
+            }
+        }
+        if root.in-zone: IconButton {
+            y: (parent.height - self.height) / 2;
+            icon: Icons.close;
+            accessible-name: @tr("Retirer {} de la zone", root.light.name);
+            clicked => { Home.leave-zone(Home.open-group, root.light.id); }
+        }
+        Switch {
+            y: (parent.height - self.height) / 2;
+            on: root.light.on;
+            enabled: root.light.reachable;
+            accessible-name: @tr("Allumer ou éteindre {}", root.light.name);
+            toggled(on) => { Home.light-on(root.light.id, on); }
+        }
+        Slider {
+            y: (parent.height - self.height) / 2;
+            width: 180px;
+            value: root.light.on ? root.light.brightness : 0;
+            enabled: root.light.reachable && root.light.dimmable;
+            accessible-name: @tr("Luminosité de {}", root.light.name);
+            moved(v) => { Home.light-brightness(root.light.id, v); }
+        }
+        IconButton {
+            y: (parent.height - self.height) / 2;
+            icon: Icons.colour;
+            lit: root.light.on && root.light.reachable;
+            enabled: root.light.reachable && (root.light.has-colour || root.light.has-white || root.light.effects.length > 0);
+            accessible-name: @tr("Couleur de {}", root.light.name);
+            clicked => {
+                Home.open-light = root.light.id;
+                Home.opened();
+            }
+        }
+    }
+}
+
+// A room or zone a light can be dropped on.
+component Target inherits Rectangle {
+    in property <GroupItem> group;
+    in property <bool> hot;
+    in property <bool> dragging;
+    height: 40px;
+    border-radius: Theme.radius-small;
+    background: root.hot ? Theme.key : transparent;
+    border-width: root.hot ? 1px : 0px;
+    border-color: Theme.accent.darker(0.3);
+    drop-shadow-color: root.hot ? Theme.accent-glow : transparent;
+    drop-shadow-blur: 10px;
+    accessible-role: text;
+    accessible-label: root.group.name;
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 10px;
+        Icon {
+            y: (parent.height - self.height) / 2;
+            icon: root.group.zone ? Icons.zones : Icons.rooms;
+            size: 16px;
+            color: root.hot ? Theme.accent : Theme.text-dim;
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: root.group.name;
+            font-size: 13.5px;
+            font-weight: 500;
+            color: root.hot ? Theme.text : root.dragging ? Theme.text : Theme.text-dim;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Led {
+            y: (parent.height - self.height) / 2;
+            on: root.hot;
+            opacity: root.hot ? 1 : 0;
+        }
+    }
+}
+
+// The room or zone open: its own controls, each of its lights, and where its lights
+// can be dragged to.
+component GroupDetail inherits Rectangle {
+    property <GroupItem> group: Home.group;
+    property <bool> renaming;
+    property <bool> deleting;
+    // The light being dragged, and where the pointer is (window coordinates).
+    property <string> dragged;
+    property <string> dragged-name;
+    property <color> dragged-colour;
+    property <length> pointer-x;
+    property <length> pointer-y;
+    property <string> hot;
+
+    VerticalLayout {
+        padding-left: 32px;
+        padding-right: 32px;
+        padding-bottom: 24px;
+        spacing: 16px;
+        Panel {
+            height: 64px;
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 16px;
+                spacing: 12px;
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: Icons.back;
+                    accessible-name: root.group.zone ? @tr("Retour aux zones") : @tr("Retour aux pièces");
+                    clicked => {
+                        Home.open-group = "";
+                        Home.opened();
+                    }
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    text: root.deleting
+                        ? (root.group.zone ? @tr("Supprimer la zone « {} » ? Ses lumières restent sur le bridge.", root.group.name) : @tr("Supprimer la pièce « {} » ? Ses lumières restent sur le bridge.", root.group.name))
+                        : root.group.name;
+                    font-size: root.deleting ? 14px : 19px;
+                    font-weight: 600;
+                    color: Theme.text;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                if root.deleting: Button {
+                    y: (parent.height - self.height) / 2;
+                    text: @tr("Annuler");
+                    clicked => { root.deleting = false; }
+                }
+                if root.deleting: Button {
+                    y: (parent.height - self.height) / 2;
+                    text: @tr("Supprimer");
+                    primary: true;
+                    clicked => {
+                        root.deleting = false;
+                        Home.delete(root.group.id);
+                        Home.open-group = "";
+                        Home.opened();
+                    }
+                }
+                if !root.deleting: Pending {
+                    y: (parent.height - self.height) / 2;
+                    waiting: root.group.pending;
+                }
+                if !root.deleting: Switch {
+                    y: (parent.height - self.height) / 2;
+                    on: root.group.on;
+                    enabled: root.group.grouped != "";
+                    accessible-name: @tr("Allumer ou éteindre {}", root.group.name);
+                    toggled(on) => { Home.group-on(root.group.grouped, on); }
+                }
+                if !root.deleting: Slider {
+                    y: (parent.height - self.height) / 2;
+                    width: 220px;
+                    value: root.group.on ? root.group.brightness : 0;
+                    enabled: root.group.grouped != "" && root.group.dimmable;
+                    accessible-name: @tr("Luminosité de {}", root.group.name);
+                    moved(v) => { Home.group-brightness(root.group.grouped, v); }
+                }
+                if !root.deleting: IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: Icons.rename;
+                    accessible-name: @tr("Renommer");
+                    clicked => { root.renaming = true; }
+                }
+                if !root.deleting: IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: Icons.delete;
+                    accessible-name: @tr("Supprimer");
+                    clicked => { root.deleting = true; }
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: 20px;
+            vertical-stretch: 1;
+            // The lights, scrolling inside the page.
+            Flickable {
+                horizontal-stretch: 1;
+                min-width: 0px;
+                min-height: 0px;
+                preferred-width: 0px;
+                preferred-height: 0px;
+                max-width: 100000px;
+                max-height: 100000px;
+                interactive: false;
+                mouse-drag-pan-enabled: false;
+                content-width: self.width;
+                content-height: max(self.height, lights.preferred-height);
+                lights := VerticalLayout {
+                    x: 0px;
+                    y: 0px;
+                    width: parent.width;
+                    spacing: 10px;
+                    padding-bottom: 8px;
+                    alignment: start;
+                    if Home.lights.length == 0: Text {
+                        text: root.group.zone
+                            ? @tr("Cette zone n'a aucune lumière. Glissez-en une depuis une pièce.")
+                            : @tr("Cette pièce n'a aucune lumière. Glissez-en une depuis une autre pièce.");
+                        font-size: 13.5px;
+                        color: Theme.text-dim;
+                        wrap: word-wrap;
+                    }
+                    for l in Home.lights: LightRow {
+                        light: l;
+                        in-zone: root.group.zone;
+                        opacity: root.dragged == l.id ? 0.4 : 1;
+                        grab(x, y) => {
+                            root.dragged = l.id;
+                            root.dragged-name = l.name;
+                            root.dragged-colour = l.colour;
+                            root.pointer-x = x;
+                            root.pointer-y = y;
+                        }
+                        drag(x, y) => {
+                            root.pointer-x = x;
+                            root.pointer-y = y;
+                        }
+                        drop => {
+                            if root.hot != "" {
+                                Home.move-light(root.dragged, root.hot);
+                            }
+                            root.dragged = "";
+                            root.hot = "";
+                        }
+                    }
+                }
+            }
+            // Where a light can go.
+            Well {
+                width: 250px;
+                VerticalLayout {
+                    padding: 12px;
+                    spacing: 4px;
+                    alignment: start;
+                    Text {
+                        text: @tr("Glissez une lumière sur une pièce pour l'y déplacer, ou sur une zone pour l'y ajouter.");
+                        font-size: 12.5px;
+                        color: Theme.text-dim;
+                        wrap: word-wrap;
+                    }
+                    Rectangle { height: 6px; }
+                    Text {
+                        text: @tr("PIÈCES");
+                        font-size: 11px;
+                        font-weight: 600;
+                        letter-spacing: 0.6px;
+                        color: Theme.text-off;
+                    }
+                    for g in Home.rooms: target := Target {
+                        property <bool> over: root.dragged != "" && g.id != root.group.id
+                            && root.pointer-x >= self.absolute-position.x && root.pointer-x < self.absolute-position.x + self.width
+                            && root.pointer-y >= self.absolute-position.y && root.pointer-y < self.absolute-position.y + self.height;
+                        group: g;
+                        hot: self.over;
+                        dragging: root.dragged != "" && g.id != root.group.id;
+                        opacity: g.id == root.group.id ? 0.4 : 1;
+                        changed over => {
+                            if self.over { root.hot = g.id; } else if root.hot == g.id { root.hot = ""; }
+                        }
+                    }
+                    Rectangle { height: 6px; }
+                    Text {
+                        text: @tr("ZONES");
+                        font-size: 11px;
+                        font-weight: 600;
+                        letter-spacing: 0.6px;
+                        color: Theme.text-off;
+                    }
+                    if Home.zones.length == 0: Text {
+                        text: @tr("Aucune zone");
+                        font-size: 12.5px;
+                        color: Theme.text-off;
+                    }
+                    for g in Home.zones: Target {
+                        property <bool> over: root.dragged != "" && g.id != root.group.id
+                            && root.pointer-x >= self.absolute-position.x && root.pointer-x < self.absolute-position.x + self.width
+                            && root.pointer-y >= self.absolute-position.y && root.pointer-y < self.absolute-position.y + self.height;
+                        group: g;
+                        hot: self.over;
+                        dragging: root.dragged != "" && g.id != root.group.id;
+                        opacity: g.id == root.group.id ? 0.4 : 1;
+                        changed over => {
+                            if self.over { root.hot = g.id; } else if root.hot == g.id { root.hot = ""; }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // The light being dragged, under the pointer.
+    if root.dragged != "": Rectangle {
+        x: root.pointer-x - root.absolute-position.x + 12px;
+        y: root.pointer-y - root.absolute-position.y - 18px;
+        width: ghost.preferred-width;
+        height: 36px;
+        border-radius: 18px;
+        background: Theme.key;
+        border-width: 1px;
+        border-color: root.hot != "" ? Theme.accent.darker(0.3) : Theme.edge;
+        drop-shadow-color: Theme.shadow;
+        drop-shadow-offset-y: 6px;
+        drop-shadow-blur: 16px;
+        ghost := HorizontalLayout {
+            padding-left: 8px;
+            padding-right: 16px;
+            spacing: 8px;
+            Lens {
+                y: (parent.height - self.height) / 2;
+                size: 22px;
+                colour: root.dragged-colour;
+                on: true;
+            }
+            Text {
+                text: root.dragged-name;
+                font-size: 13.5px;
+                font-weight: 600;
+                color: Theme.text;
+                vertical-alignment: center;
+            }
+        }
+    }
+    if root.renaming: NameDialog {
+        title: root.group.zone ? @tr("Renommer la zone") : @tr("Renommer la pièce");
+        initial: root.group.name;
+        action: @tr("Renommer");
+        done(name) => {
+            root.renaming = false;
+            Home.rename(root.group.id, name);
+        }
+        cancel => { root.renaming = false; }
+    }
+}
+
+// The rooms (or zones) of the bridge: a card each, or the one open.
+export component GroupsPage inherits Rectangle {
+    in property <bool> zone;
+    property <[GroupItem]> items: root.zone ? Home.zones : Home.rooms;
+    property <length> gap: 16px;
+    property <length> side: 32px;
+    property <int> columns: max(1, floor((root.width - 2 * root.side + root.gap) / (300px + root.gap)));
+    property <length> card-width: (root.width - 2 * root.side - (root.columns - 1) * root.gap) / root.columns;
+    property <length> card-height: 172px;
+    property <int> rows: ceil(root.items.length / root.columns);
+    property <bool> naming;
+
+    if Home.open-group == "": Flickable {
+        // The page scrolls inside the window: it never sets the window's size.
+        min-width: 0px;
+        min-height: 0px;
+        preferred-width: 0px;
+        preferred-height: 0px;
+        max-width: 100000px;
+        max-height: 100000px;
+        interactive: false;
+        mouse-drag-pan-enabled: false;
+        content-width: self.width;
+        content-height: max(self.height, list.preferred-height);
+        list := VerticalLayout {
+            x: 0px;
+            y: 0px;
+            width: root.width;
+            padding-left: root.side;
+            padding-right: root.side;
+            padding-bottom: 32px;
+            spacing: 16px;
+            alignment: start;
+            HorizontalLayout {
+                spacing: 16px;
+                height: 36px;
+                Text {
+                    horizontal-stretch: 1;
+                    text: root.items.length == 0
+                        ? (root.zone ? @tr("Aucune zone sur ce bridge. Une zone regroupe des lumières de plusieurs pièces.") : @tr("Aucune pièce sur ce bridge. Créez-en une, puis glissez-y des lumières."))
+                        : (root.zone ? @tr("Ouvrez une zone pour régler chacune de ses lumières.") : @tr("Ouvrez une pièce pour régler chacune de ses lumières."));
+                    font-size: 13.5px;
+                    color: Theme.text-dim;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                Button {
+                    text: root.zone ? @tr("Nouvelle zone") : @tr("Nouvelle pièce");
+                    clicked => { root.naming = true; }
+                }
+            }
+            Rectangle {
+                height: root.rows * (root.card-height + root.gap);
+                for g[i] in root.items: GroupCard {
+                    x: mod(i, root.columns) * (root.card-width + root.gap);
+                    y: floor(i / root.columns) * (root.card-height + root.gap);
+                    width: root.card-width;
+                    height: root.card-height;
+                    group: g;
+                    open => {
+                        Home.open-group = g.id;
+                        Home.opened();
+                    }
+                }
+            }
+        }
+    }
+    if Home.open-group != "": GroupDetail { }
+    if root.naming: NameDialog {
+        title: root.zone ? @tr("Nouvelle zone") : @tr("Nouvelle pièce");
+        action: @tr("Créer");
+        done(name) => {
+            root.naming = false;
+            Home.create(root.zone, name);
+        }
+        cancel => { root.naming = false; }
+    }
+}
+
+// The colour wheel, within the light's gamut: a disc sunk into the panel, and a ring
+// where the light's colour is.
+component Wheel inherits Rectangle {
+    in property <float> nx;
+    in property <float> ny;
+    // The light shows a colour: the ring is shown.
+    in property <bool> marked;
+    callback picked(float, float);
+    callback done();
+
+    property <length> disc: 220px;
+    property <float> px;
+    property <float> py;
+    property <float> mx: touch.pressed ? root.px : root.nx;
+    property <float> my: touch.pressed ? root.py : root.ny;
+
+    // A point of the disc, kept inside it.
+    function pick(x: length, y: length) {
+        let dx = x / root.disc - 0.5;
+        let dy = y / root.disc - 0.5;
+        let r = sqrt(dx * dx + dy * dy);
+        let k = r > 0.5 ? 0.5 / r : 1;
+        root.px = 0.5 + dx * k;
+        root.py = 0.5 + dy * k;
+        root.picked(root.px, root.py);
+    }
+
+    width: root.disc + 16px;
+    height: root.disc + 16px;
+    border-radius: self.width / 2;
+    background: Theme.well;
+    border-width: 1px;
+    border-color: Theme.edge;
+    accessible-role: groupbox;
+    accessible-label: @tr("Roue des couleurs");
+    Image {
+        x: 8px;
+        y: 8px;
+        width: root.disc;
+        height: root.disc;
+        source: Home.wheel;
+    }
+    // The disc's rim, shaded as sunk.
+    Rectangle {
+        x: 8px;
+        y: 8px;
+        width: root.disc;
+        height: root.disc;
+        border-radius: root.disc / 2;
+        border-width: 2px;
+        border-color: Theme.well-shade;
+    }
+    if root.marked || touch.pressed: Rectangle {
+        x: 8px + root.mx * root.disc - 10px;
+        y: 8px + root.my * root.disc - 10px;
+        width: 20px;
+        height: 20px;
+        border-radius: 10px;
+        border-width: 3px;
+        border-color: #ffffff;
+        drop-shadow-color: #000000a0;
+        drop-shadow-blur: 6px;
+        Rectangle {
+            width: 14px;
+            height: 14px;
+            border-radius: 7px;
+            border-width: 1px;
+            border-color: #00000060;
+        }
+    }
+    touch := TouchArea {
+        x: 8px;
+        y: 8px;
+        width: root.disc;
+        height: root.disc;
+        mouse-cursor: crosshair;
+        pointer-event(e) => {
+            if e.button == PointerEventButton.left && e.kind == PointerEventKind.down {
+                root.pick(self.mouse-x, self.mouse-y);
+            }
+            if e.button == PointerEventButton.left && e.kind == PointerEventKind.up {
+                root.done();
+            }
+        }
+        moved => {
+            if self.pressed {
+                root.pick(self.mouse-x, self.mouse-y);
+            }
+        }
+    }
+}
+
+component Caption inherits Text {
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.4px;
+    color: Theme.text-dim;
+}
+
+// The open light's colour, white, brightness and effect, over the window.
+export component LightPanel inherits Rectangle {
+    property <LightItem> light: Home.light;
+    property <length> chip: 112px;
+    property <int> chips-per-row: max(1, floor((controls.width + 6px) / (root.chip + 6px)));
+
+    background: Theme.scrim;
+    // The window behind takes no click; a click beside the panel closes it.
+    TouchArea {
+        clicked => {
+            Home.open-light = "";
+            Home.opened();
+        }
+    }
+    panel := Rectangle {
+        width: min(700px, root.width - 64px);
+        height: min(root.height - 48px, content.preferred-height);
+        background: Theme.panel;
+        border-radius: Theme.radius + 2px;
+        border-width: 1px;
+        border-color: Theme.edge;
+        drop-shadow-color: #000000a0;
+        drop-shadow-offset-y: 10px;
+        drop-shadow-blur: 36px;
+        TouchArea { }
+        Bevel { x: 10px; width: panel.width - 20px; }
+        content := VerticalLayout {
+            padding: 24px;
+            spacing: 18px;
+            HorizontalLayout {
+                spacing: 14px;
+                Lens {
+                    y: (parent.height - self.height) / 2;
+                    size: 34px;
+                    colour: root.light.colour;
+                    on: root.light.on;
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    text: root.light.name;
+                    font-size: 19px;
+                    font-weight: 600;
+                    color: Theme.text;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                Pending {
+                    y: (parent.height - self.height) / 2;
+                    waiting: root.light.pending;
+                }
+                Switch {
+                    y: (parent.height - self.height) / 2;
+                    on: root.light.on;
+                    enabled: root.light.reachable;
+                    accessible-name: @tr("Allumer ou éteindre {}", root.light.name);
+                    toggled(on) => { Home.light-on(root.light.id, on); }
+                }
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: Icons.close;
+                    accessible-name: @tr("Fermer");
+                    clicked => {
+                        Home.open-light = "";
+                        Home.opened();
+                    }
+                }
+            }
+            Groove { }
+            HorizontalLayout {
+                spacing: 28px;
+                if root.light.has-colour: VerticalLayout {
+                    alignment: start;
+                    Wheel {
+                        nx: root.light.wheel-x;
+                        ny: root.light.wheel-y;
+                        marked: !root.light.white;
+                        picked(x, y) => { Home.light-pick(root.light.id, x, y); }
+                        done => { Home.light-picked(root.light.id); }
+                    }
+                }
+                controls := VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 10px;
+                    alignment: start;
+                    HorizontalLayout {
+                        Caption { text: @tr("LUMINOSITÉ"); horizontal-stretch: 1; }
+                        Caption { text: root.light.dimmable ? @tr("{} %", round(root.light.brightness)) : ""; }
+                    }
+                    Slider {
+                        value: root.light.on ? root.light.brightness : 0;
+                        enabled: root.light.dimmable;
+                        accessible-name: @tr("Luminosité de {}", root.light.name);
+                        moved(v) => { Home.light-brightness(root.light.id, v); }
+                    }
+                    if root.light.has-white: Rectangle { height: 6px; }
+                    if root.light.has-white: HorizontalLayout {
+                        Caption { text: @tr("BLANC"); horizontal-stretch: 1; }
+                        Caption { text: root.light.white ? @tr("{} K", root.light.kelvin) : ""; }
+                    }
+                    if root.light.has-white: Slider {
+                        value: root.light.kelvin;
+                        minimum: root.light.kelvin-min;
+                        maximum: root.light.kelvin-max;
+                        scale: true;
+                        track: Theme.whites;
+                        accessible-name: @tr("Blanc de {}", root.light.name);
+                        moved(v) => { Home.light-kelvin(root.light.id, round(v)); }
+                    }
+                    if root.light.has-colour && Home.recent.length > 0: Rectangle { height: 6px; }
+                    if root.light.has-colour && Home.recent.length > 0: Caption { text: @tr("COULEURS RÉCENTES"); }
+                    if root.light.has-colour && Home.recent.length > 0: HorizontalLayout {
+                        spacing: 8px;
+                        alignment: start;
+                        for c[i] in Home.recent: Rectangle {
+                            width: 30px;
+                            height: 30px;
+                            border-radius: 15px;
+                            background: @radial-gradient(circle, c.brighter(0.2) 0%, c 60%, c.darker(0.3) 100%);
+                            border-width: 1px;
+                            border-color: swatch.has-hover ? Theme.accent : Theme.edge;
+                            drop-shadow-color: Theme.shadow;
+                            drop-shadow-offset-y: 1px;
+                            drop-shadow-blur: 4px;
+                            accessible-role: button;
+                            accessible-label: @tr("Couleur récente {}", i + 1);
+                            accessible-action-default => { Home.light-swatch(root.light.id, c); }
+                            swatch := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { Home.light-swatch(root.light.id, c); }
+                            }
+                        }
+                    }
+                    if root.light.effects.length > 0: Rectangle { height: 6px; }
+                    if root.light.effects.length > 0: Caption { text: @tr("EFFETS"); }
+                    if root.light.effects.length > 0: Rectangle {
+                        height: ceil(root.light.effects.length / root.chips-per-row) * 38px;
+                        for e[i] in root.light.effects: chip := Rectangle {
+                            property <bool> picked: e == root.light.effect;
+                            x: mod(i, root.chips-per-row) * (root.chip + 6px);
+                            y: floor(i / root.chips-per-row) * 38px;
+                            width: root.chip;
+                            height: 32px;
+                            border-radius: Theme.radius-small;
+                            background: self.picked ? Theme.key : Theme.well;
+                            border-width: 1px;
+                            border-color: self.picked ? Theme.accent.darker(0.3) : Theme.edge;
+                            drop-shadow-color: self.picked ? Theme.shadow : transparent;
+                            drop-shadow-offset-y: 1px;
+                            drop-shadow-blur: 4px;
+                            accessible-role: button;
+                            accessible-label: Home.effect-name(e);
+                            accessible-checked: self.picked;
+                            accessible-action-default => { Home.light-effect(root.light.id, e); }
+                            if chip.picked: Bevel { x: 4px; width: chip.width - 8px; }
+                            Text {
+                                text: Home.effect-name(e);
+                                font-size: 12.5px;
+                                font-weight: chip.picked ? 600 : 500;
+                                color: chip.picked ? Theme.accent : chip-touch.has-hover ? Theme.text : Theme.text-dim;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                            chip-touch := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { Home.light-effect(root.light.id, e); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// A short message after a command that did not go through, at the bottom of the window.
+export component NoticeBar inherits Rectangle {
+    height: 34px;
+    width: text.preferred-width + 48px;
+    border-radius: 17px;
+    background: Theme.panel;
+    border-width: 1px;
+    border-color: Theme.edge;
+    drop-shadow-color: Theme.shadow;
+    drop-shadow-offset-y: 4px;
+    drop-shadow-blur: 14px;
+    opacity: Home.notice != 0 ? 1 : 0;
+    animate opacity { duration: 200ms; }
+    Bevel { x: 10px; width: root.width - 20px; }
+    Led {
+        x: 14px;
+        y: (parent.height - self.height) / 2;
+        on: true;
+        lit: Theme.error;
+    }
+    text := Text {
+        x: 32px;
+        text: Home.notice-text;
+        font-size: 13px;
+        color: Theme.text;
+        vertical-alignment: center;
+    }
+}

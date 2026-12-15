@@ -7,8 +7,12 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod config;
+mod control;
+mod home;
 mod i18n;
 mod link;
+#[cfg(test)]
+mod shots;
 #[cfg(test)]
 mod ui_tests;
 
@@ -62,9 +66,10 @@ fn main() -> Result<()> {
     Ok(())
 }
 
-/// The window's buttons for the bridges, to the link.
+/// The window's buttons, to the link.
 pub fn wire(ui: &AppWindow, handle: link::Handle) {
     use link::Cmd;
+    control::wire(ui, handle.clone());
     let g = ui.global::<Link>();
     let send = move |cmd: Cmd| handle.send(cmd);
     let s = send.clone();
@@ -146,6 +151,7 @@ pub fn show(ui: &AppWindow, v: &link::View) {
     g.set_candidate(v.candidate.as_str().into());
     g.set_fingerprint(v.fingerprint.as_str().into());
     g.set_seconds_left(v.seconds_left.min(999) as i32);
+    control::show(ui, &v.home, v.notice, &v.notice_about);
 }
 
 /// Shows the settings in the window and applies each change, then hands the new

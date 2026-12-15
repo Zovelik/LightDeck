@@ -10,6 +10,7 @@ publish = false
 anyhow = { workspace = true }
 slint = { workspace = true }
 serde = { version = "1", features = ["derive"] }
+serde_json = { workspace = true }
 toml = "1"
 dirs = "6"
 hue = { path = "../crates/hue" }

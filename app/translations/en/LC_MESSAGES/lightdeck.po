@@ -307,18 +307,6 @@ msgstr "No system keyring is available: the bridges' keys are saved in a file on
 msgid "Connecté à {}"
 msgstr "Connected to {}"
 
-#: app/ui/app.slint
-msgid "{n} pièce sur le bridge"
-msgid_plural "{n} pièces sur le bridge"
-msgstr[0] "{n} room on the bridge"
-msgstr[1] "{n} rooms on the bridge"
-
-#: app/ui/app.slint
-msgid "Avec {n} lumière. Leur commande s'affichera ici."
-msgid_plural "Avec {n} lumières. Leur commande s'affichera ici."
-msgstr[0] "With {n} light. Their controls will show here."
-msgstr[1] "With {n} lights. Their controls will show here."
-
 #: app/ui/link.slint
 msgid "Le certificat de {} a changé"
 msgstr "The certificate of {} changed"
@@ -330,3 +318,259 @@ msgstr "The bridge no longer knows LightDeck. To connect again, add it again and
 #: app/ui/link.slint
 msgid "Le bridge présente un autre certificat que celui accepté : LightDeck refuse de s'y connecter. Si vous venez de le mettre à jour ou de le réinitialiser, ajoutez-le de nouveau pour vérifier le nouveau certificat."
 msgstr "The bridge presents another certificate than the one accepted: LightDeck refuses to connect. If you just updated or reset it, add it again to check the new certificate."
+
+#: app/ui/home.slint
+msgid "Aucun"
+msgstr "None"
+
+#: app/ui/home.slint
+msgid "Bougie"
+msgstr "Candle"
+
+#: app/ui/home.slint
+msgid "Feu"
+msgstr "Fire"
+
+#: app/ui/home.slint
+msgid "Prisme"
+msgstr "Prism"
+
+#: app/ui/home.slint
+msgid "Étincelles"
+msgstr "Sparkle"
+
+#: app/ui/home.slint
+msgid "Opale"
+msgstr "Opal"
+
+#: app/ui/home.slint
+msgid "Scintillement"
+msgstr "Glisten"
+
+#: app/ui/home.slint
+msgid "Sous l'eau"
+msgstr "Underwater"
+
+#: app/ui/home.slint
+msgid "Cosmos"
+msgstr "Cosmos"
+
+#: app/ui/home.slint
+msgid "Rayon de soleil"
+msgstr "Sunbeam"
+
+#: app/ui/home.slint
+msgid "Enchantement"
+msgstr "Enchant"
+
+#: app/ui/home.slint
+msgid "Le bridge a refusé la commande."
+msgstr "The bridge refused the command."
+
+#: app/ui/home.slint
+msgid "Le bridge a refusé la commande pour « {} »."
+msgstr "The bridge refused the command for “{}”."
+
+#: app/ui/home.slint
+msgid "Le bridge ne répond pas : la commande n'est pas passée."
+msgstr "The bridge does not answer: the command did not go through."
+
+#: app/ui/home.slint
+msgid "Le bridge ne répond pas : la commande pour « {} » n'est pas passée."
+msgstr "The bridge does not answer: the command for “{}” did not go through."
+
+#: app/ui/home.slint
+msgid "Aucun bridge n'est connecté."
+msgstr "No bridge is connected."
+
+#: app/ui/home.slint
+msgid "Tout est éteint"
+msgstr "All off"
+
+#: app/ui/home.slint
+msgid "Allumer ou éteindre {}"
+msgstr "Switch {} on or off"
+
+#: app/ui/home.slint
+msgid "Luminosité de {}"
+msgstr "Brightness of {}"
+
+#: app/ui/home.slint
+msgid "{} %"
+msgstr "{} %"
+
+#: app/ui/home.slint
+msgid "Nom"
+msgstr "Name"
+
+#: app/ui/home.slint
+msgid "Par exemple : Bureau"
+msgstr "For example: Office"
+
+#: app/ui/home.slint
+msgid "32 caractères au plus."
+msgstr "32 characters at most."
+
+#: app/ui/home.slint
+msgid "Déplacer {}"
+msgstr "Move {}"
+
+#: app/ui/home.slint
+msgid "Injoignable"
+msgstr "Unreachable"
+
+#: app/ui/home.slint
+msgid "Éteinte"
+msgstr "Off"
+
+#: app/ui/home.slint
+msgid "Blanc {} K"
+msgstr "White {} K"
+
+#: app/ui/home.slint
+msgid "Couleur"
+msgstr "Colour"
+
+#: app/ui/home.slint
+msgid "Allumée"
+msgstr "On"
+
+#: app/ui/home.slint
+msgid "Retirer {} de la zone"
+msgstr "Take {} out of the zone"
+
+#: app/ui/home.slint
+msgid "Couleur de {}"
+msgstr "Colour of {}"
+
+#: app/ui/home.slint
+msgid "Retour aux zones"
+msgstr "Back to the zones"
+
+#: app/ui/home.slint
+msgid "Retour aux pièces"
+msgstr "Back to the rooms"
+
+#: app/ui/home.slint
+msgid "Supprimer la zone « {} » ? Ses lumières restent sur le bridge."
+msgstr "Delete the zone “{}”? Its lights stay on the bridge."
+
+#: app/ui/home.slint
+msgid "Supprimer la pièce « {} » ? Ses lumières restent sur le bridge."
+msgstr "Delete the room “{}”? Its lights stay on the bridge."
+
+#: app/ui/home.slint
+msgid "Supprimer"
+msgstr "Delete"
+
+#: app/ui/home.slint
+msgid "Renommer"
+msgstr "Rename"
+
+#: app/ui/home.slint
+msgid "Cette zone n'a aucune lumière. Glissez-en une depuis une pièce."
+msgstr "This zone has no lights. Drag one here from a room."
+
+#: app/ui/home.slint
+msgid "Cette pièce n'a aucune lumière. Glissez-en une depuis une autre pièce."
+msgstr "This room has no lights. Drag one here from another room."
+
+#: app/ui/home.slint
+msgid "Glissez une lumière sur une pièce pour l'y déplacer, ou sur une zone pour l'y ajouter."
+msgstr "Drag a light onto a room to move it there, or onto a zone to add it."
+
+#: app/ui/home.slint
+msgid "PIÈCES"
+msgstr "ROOMS"
+
+#: app/ui/home.slint
+msgid "ZONES"
+msgstr "ZONES"
+
+#: app/ui/home.slint
+msgid "Aucune zone"
+msgstr "No zones"
+
+#: app/ui/home.slint
+msgid "Renommer la zone"
+msgstr "Rename the zone"
+
+#: app/ui/home.slint
+msgid "Renommer la pièce"
+msgstr "Rename the room"
+
+#: app/ui/home.slint
+msgid "Aucune zone sur ce bridge. Une zone regroupe des lumières de plusieurs pièces."
+msgstr "No zones on this bridge. A zone groups lights from several rooms."
+
+#: app/ui/home.slint
+msgid "Aucune pièce sur ce bridge. Créez-en une, puis glissez-y des lumières."
+msgstr "No rooms on this bridge. Create one, then drag lights into it."
+
+#: app/ui/home.slint
+msgid "Ouvrez une zone pour régler chacune de ses lumières."
+msgstr "Open a zone to set each of its lights."
+
+#: app/ui/home.slint
+msgid "Ouvrez une pièce pour régler chacune de ses lumières."
+msgstr "Open a room to set each of its lights."
+
+#: app/ui/home.slint
+msgid "Nouvelle zone"
+msgstr "New zone"
+
+#: app/ui/home.slint
+msgid "Nouvelle pièce"
+msgstr "New room"
+
+#: app/ui/home.slint
+msgid "Créer"
+msgstr "Create"
+
+#: app/ui/home.slint
+msgid "Roue des couleurs"
+msgstr "Colour wheel"
+
+#: app/ui/home.slint
+msgid "Fermer"
+msgstr "Close"
+
+#: app/ui/home.slint
+msgid "LUMINOSITÉ"
+msgstr "BRIGHTNESS"
+
+#: app/ui/home.slint
+msgid "BLANC"
+msgstr "WHITE"
+
+#: app/ui/home.slint
+msgid "{} K"
+msgstr "{} K"
+
+#: app/ui/home.slint
+msgid "Blanc de {}"
+msgstr "White of {}"
+
+#: app/ui/home.slint
+msgid "COULEURS RÉCENTES"
+msgstr "RECENT COLOURS"
+
+#: app/ui/home.slint
+msgid "Couleur récente {}"
+msgstr "Recent colour {}"
+
+#: app/ui/home.slint
+msgid "EFFETS"
+msgstr "EFFECTS"
+
+#: app/ui/home.slint
+msgid "{n} lumière"
+msgid_plural "{n} lumières"
+msgstr[0] "{n} light"
+msgstr[1] "{n} lights"
+
+#: app/ui/home.slint
+msgid "{n} injoignable"
+msgid_plural "{n} injoignables"
+msgstr[0] "{n} unreachable"
+msgstr[1] "{n} unreachable"

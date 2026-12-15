@@ -3196,6 +3196,7 @@ dependencies = [
  "i-slint-backend-testing",
  "keyring-core",
  "serde",
+ "serde_json",
  "slint",
  "slint-build",
  "store",

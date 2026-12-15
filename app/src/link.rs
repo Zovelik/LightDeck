@@ -1,6 +1,7 @@
 //! The link with the bridges, on a Tokio runtime of its own: finding them, adding one
-//! (certificate, link button), keeping the active one connected, and telling the
-//! window what to show ([`View`]) after every change.
+//! (certificate, link button), keeping the active one connected, sending the window's
+//! commands to its lights, rooms and zones, and telling the window what to show
+//! ([`View`]) after every change.
 //!
 //! The window sends [`Cmd`]s; every task started here reports back to the same loop
 //! ([`Msg`]), which alone changes the state. A task's result carries the generation it
@@ -12,10 +13,13 @@ use std::time::{Duration, Instant};
 
 use discovery::Found;
 use hue::tls::{fingerprint_text, parse_fingerprint};
-use hue::{Bridge, Error, Identity, Roots, State, Trust};
+use hue::{Bridge, Commander, Error, Event, Identity, LightUpdate, Roots, State, Trust};
+use serde_json::{Value, json};
 use store::{Bridges, Keys, Place, SavedBridge, Secrets};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
+
+use crate::home::{self, Home, Intents, Target};
 
 /// How long the link button is waited for (the bridge accepts for 30 s once pressed).
 pub const PAIRING_WINDOW: Duration = Duration::from_secs(30);
@@ -23,9 +27,13 @@ pub const PAIRING_WINDOW: Duration = Duration::from_secs(30);
 const PAIRING_EVERY: Duration = Duration::from_secs(2);
 /// An event stream silent for this long is checked.
 const QUIET: Duration = Duration::from_secs(120);
+/// How long a notice stays.
+const NOTICE_FOR: Duration = Duration::from_secs(6);
+/// Longest name of a room or zone the bridge accepts.
+pub const NAME_MAX: usize = 32;
 
 /// What the window asks for.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Cmd {
     /// Open the assistant that adds a bridge, and search the network.
     Add,
@@ -43,6 +51,33 @@ pub enum Cmd {
     Use(String),
     /// Forget this saved bridge and its keys.
     Forget(String),
+    /// Change a light (its id).
+    Light(String, LightUpdate),
+    /// Change all the lights of a room or zone together (its `grouped_light`'s id).
+    Group(String, LightUpdate),
+    /// Create a room, or a zone, with this name.
+    Create { zone: bool, name: String },
+    /// Rename a room or zone.
+    Rename { id: String, name: String },
+    /// Delete a room or zone (its lights stay on the bridge).
+    Delete(String),
+    /// Move a light to a room (its device moves), or add it to a zone.
+    MoveLight { light: String, to: String },
+    /// Take a light out of a zone.
+    LeaveZone { zone: String, light: String },
+}
+
+/// A short message after a command that did not go through.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Notice {
+    #[default]
+    None,
+    /// The bridge refused it.
+    Refused,
+    /// The bridge did not answer.
+    NoAnswer,
+    /// No bridge is connected.
+    NotConnected,
 }
 
 /// The connection with the active bridge.
@@ -116,7 +151,7 @@ pub struct Row {
 }
 
 /// Everything the window shows of the bridges.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct View {
     pub status: Status,
     /// The active bridge's name.
@@ -141,6 +176,12 @@ pub struct View {
     pub fingerprint: String,
     /// Seconds left to press the link button; 0 once the time is over.
     pub seconds_left: u32,
+
+    /// The rooms, zones and lights of the active bridge.
+    pub home: Home,
+    pub notice: Notice,
+    /// What the notice is about (a light's, room's or zone's name).
+    pub notice_about: String,
 }
 
 /// Network search: the window, and an id to stop at as soon as it is found.
@@ -233,6 +274,10 @@ pub fn start(opts: Options, show: impl Fn(View) + Send + Sync + 'static) -> Hand
 #[derive(Debug)]
 enum Msg {
     Cmd(Cmd),
+    /// Every second: changes waiting too long, notices to take down.
+    Tick,
+    /// A command the bridge refused or did not receive.
+    Failed(u64, Target, Error),
     Searched(u64, Result<Vec<Candidate>, String>),
     Probed(u64, String, Result<Identity, Error>),
     PairingTick(u64, u32),
@@ -240,15 +285,32 @@ enum Msg {
     Conn(u64, ConnEvent),
 }
 
-#[derive(Debug)]
 enum ConnEvent {
     Status(Status),
-    Counts {
-        lights: usize,
-        rooms: usize,
+    /// Connected: everything the bridge has, and how to command it.
+    Loaded {
+        state: State,
+        bridge: Arc<Bridge>,
+        commander: Commander,
     },
+    /// What changed since.
+    Events(Vec<Event>),
+    /// A command the bridge refused or did not receive.
+    Failed(Target, Error),
     /// Found again at another address.
     Moved(String),
+}
+
+impl std::fmt::Debug for ConnEvent {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Status(s) => write!(f, "Status({s:?})"),
+            Self::Loaded { state, .. } => write!(f, "Loaded({} resources)", state.len()),
+            Self::Events(e) => write!(f, "Events({})", e.len()),
+            Self::Failed(t, e) => write!(f, "Failed({t:?}, {e})"),
+            Self::Moved(a) => write!(f, "Moved({a})"),
+        }
+    }
 }
 
 /// The bridge being added.
@@ -271,6 +333,15 @@ struct Link {
     tasks: Vec<JoinHandle<()>>,
     conn: Option<JoinHandle<()>>,
     adding: Option<Adding>,
+
+    /// The active bridge's resources, while connected.
+    state: Option<State>,
+    bridge: Option<Arc<Bridge>>,
+    commander: Option<Commander>,
+    intents: Intents,
+    notice_since: Option<Instant>,
+    /// The view last shown, to show only changes.
+    shown: Option<View>,
 }
 
 impl Link {
@@ -291,6 +362,12 @@ impl Link {
             tasks: Vec::new(),
             conn: None,
             adding: None,
+            state: None,
+            bridge: None,
+            commander: None,
+            intents: Intents::default(),
+            notice_since: None,
+            shown: None,
         }
     }
 
@@ -303,14 +380,53 @@ impl Link {
             self.open_assistant();
         }
         self.publish();
+        let tick = self.tx.clone();
+        let ticker = tokio::spawn(async move {
+            let mut every = tokio::time::interval(Duration::from_secs(1));
+            loop {
+                every.tick().await;
+                if tick.send(Msg::Tick).is_err() {
+                    return;
+                }
+            }
+        });
         while let Some(msg) = rx.recv().await {
             self.handle(msg);
+            self.refresh_home();
             self.publish();
+        }
+        ticker.abort();
+    }
+
+    /// Shows the view, if it changed.
+    fn publish(&mut self) {
+        if self.shown.as_ref() != Some(&self.view) {
+            self.shown = Some(self.view.clone());
+            (self.show)(self.view.clone());
         }
     }
 
-    fn publish(&self) {
-        (self.show)(self.view.clone());
+    /// The rooms and lights from the state, with the changes not confirmed yet.
+    fn refresh_home(&mut self) {
+        match &self.state {
+            Some(state) => {
+                self.intents.settle(state, Instant::now());
+                let shown = self.intents.overlay(state);
+                self.view.home = home::build(&shown, &self.intents);
+                self.view.lights = state.lights().len();
+                self.view.rooms = state.rooms().len();
+            }
+            None => {
+                self.intents.clear();
+                self.view.home = Home::default();
+            }
+        }
+    }
+
+    fn notify(&mut self, notice: Notice, about: String) {
+        self.view.notice = notice;
+        self.view.notice_about = about;
+        self.notice_since = Some(Instant::now());
     }
 
     fn handle(&mut self, msg: Msg) {
@@ -342,12 +458,38 @@ impl Link {
                     self.view.problem = problem(&e);
                 }
             },
-            Msg::Conn(era, event) if era == self.conn_era => match event {
-                ConnEvent::Status(status) => self.view.status = status,
-                ConnEvent::Counts { lights, rooms } => {
-                    self.view.lights = lights;
-                    self.view.rooms = rooms;
+            Msg::Tick => {
+                if self.notice_since.is_some_and(|t| t.elapsed() >= NOTICE_FOR) {
+                    self.notice_since = None;
+                    self.view.notice = Notice::None;
+                    self.view.notice_about.clear();
                 }
+            }
+            Msg::Failed(era, target, e) if era == self.conn_era => self.failed(target, &e),
+            Msg::Conn(era, event) if era == self.conn_era => match event {
+                ConnEvent::Status(status) => {
+                    self.view.status = status;
+                    if status != Status::Connected {
+                        self.disconnected();
+                    }
+                }
+                ConnEvent::Loaded {
+                    state,
+                    bridge,
+                    commander,
+                } => {
+                    self.state = Some(state);
+                    self.bridge = Some(bridge);
+                    self.commander = Some(commander);
+                }
+                ConnEvent::Events(events) => {
+                    if let Some(state) = &mut self.state {
+                        for e in &events {
+                            state.apply(e);
+                        }
+                    }
+                }
+                ConnEvent::Failed(target, e) => self.failed(target, &e),
                 ConnEvent::Moved(address) => {
                     if let Some(id) = self.bridges.active.clone()
                         && let Some(mut b) = self.bridges.get(&id).cloned()
@@ -407,6 +549,201 @@ impl Link {
                     self.connect_active();
                 }
             }
+            Cmd::Light(id, update) => self.change(("light".into(), id), update),
+            Cmd::Group(id, update) => self.change(("grouped_light".into(), id), update),
+            Cmd::Create { zone, name } => self.create(zone, name),
+            Cmd::Rename { id, name } => self.rename(id, name),
+            Cmd::Delete(id) => self.delete(id),
+            Cmd::MoveLight { light, to } => self.move_light(light, to),
+            Cmd::LeaveZone { zone, light } => self.leave_zone(zone, light),
+        }
+    }
+
+    // --- The lights, rooms and zones ---------------------------------------------
+
+    fn disconnected(&mut self) {
+        self.state = None;
+        self.bridge = None;
+        self.commander = None;
+        self.intents.clear();
+    }
+
+    fn failed(&mut self, target: Target, e: &Error) {
+        self.intents.drop_target(&target);
+        let about = self
+            .state
+            .as_ref()
+            .and_then(|s| s.name_of(&target.1))
+            .unwrap_or_default();
+        let notice = match e {
+            Error::Http(_) => Notice::NoAnswer,
+            _ => Notice::Refused,
+        };
+        self.notify(notice, about);
+    }
+
+    /// The bridge, when connected; otherwise a notice.
+    fn connected(&mut self) -> Option<Arc<Bridge>> {
+        let bridge = self.bridge.clone().filter(|_| self.state.is_some());
+        if bridge.is_none() {
+            self.notify(Notice::NotConnected, String::new());
+        }
+        bridge
+    }
+
+    /// A light or a group of lights: shown at once, sent at the bridge's pace.
+    fn change(&mut self, target: Target, update: LightUpdate) {
+        let Some(commander) = self.commander.clone() else {
+            self.notify(Notice::NotConnected, String::new());
+            return;
+        };
+        let body = update.to_json();
+        self.intents.add(target.clone(), &body, Instant::now());
+        commander.send(&target.0, &target.1, body);
+    }
+
+    /// Changes of rooms and zones, sent one after the other in the background; each
+    /// shown at once.
+    fn request(&mut self, steps: Vec<(Target, Value)>) {
+        let Some(bridge) = self.connected() else {
+            return;
+        };
+        let now = Instant::now();
+        for (target, body) in &steps {
+            self.intents.add(target.clone(), body, now);
+        }
+        let (era, tx) = (self.conn_era, self.tx.clone());
+        tokio::spawn(async move {
+            for ((rtype, id), body) in steps {
+                if let Err(e) = bridge.put(&rtype, &id, &body).await {
+                    let _ = tx.send(Msg::Failed(era, (rtype, id), e));
+                    return;
+                }
+            }
+        });
+    }
+
+    fn rtype_of(&self, id: &str) -> Option<String> {
+        let t = self.state.as_ref()?.type_of(id)?;
+        matches!(t, "room" | "zone").then(|| t.to_owned())
+    }
+
+    fn create(&mut self, zone: bool, name: String) {
+        let Some(name) = clean_name(&name) else {
+            return;
+        };
+        let Some(bridge) = self.connected() else {
+            return;
+        };
+        let rtype = if zone { "zone" } else { "room" };
+        let body = json!({"metadata": {"name": name, "archetype": "other"}, "children": []});
+        let (era, tx) = (self.conn_era, self.tx.clone());
+        tokio::spawn(async move {
+            if let Err(e) = bridge.post(rtype, &body).await {
+                let _ = tx.send(Msg::Failed(era, (rtype.into(), String::new()), e));
+            }
+        });
+    }
+
+    fn rename(&mut self, id: String, name: String) {
+        let (Some(name), Some(rtype)) = (clean_name(&name), self.rtype_of(&id)) else {
+            return;
+        };
+        self.request(vec![((rtype, id), json!({"metadata": {"name": name}}))]);
+    }
+
+    fn delete(&mut self, id: String) {
+        let Some(rtype) = self.rtype_of(&id) else {
+            return;
+        };
+        let Some(bridge) = self.connected() else {
+            return;
+        };
+        self.intents.delete(&id, Instant::now());
+        let (era, tx) = (self.conn_era, self.tx.clone());
+        tokio::spawn(async move {
+            if let Err(e) = bridge.delete(&rtype, &id).await {
+                let _ = tx.send(Msg::Failed(era, (rtype, id), e));
+            }
+        });
+    }
+
+    /// The children of a room or zone, with the changes waiting laid over.
+    fn children(&self, id: &str) -> Option<Vec<Value>> {
+        let state = self.intents.overlay(self.state.as_ref()?);
+        state.get(id)?.get("children")?.as_array().cloned()
+    }
+
+    fn move_light(&mut self, light: String, to: String) {
+        let Some(rtype) = self.rtype_of(&to) else {
+            return;
+        };
+        let Some(state) = &self.state else {
+            return;
+        };
+        let Some(device) = state
+            .get(&light)
+            .and_then(|l| l.pointer("/owner/rid"))
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+        else {
+            return;
+        };
+        let Some(mut into) = self.children(&to) else {
+            return;
+        };
+        let mut steps = Vec::new();
+        if rtype == "room" {
+            // A device is in one room: out of the one it is in, then into the new one.
+            let from = self
+                .intents
+                .overlay(state)
+                .rooms()
+                .into_iter()
+                .find(|r| r.children.iter().any(|c| c.rid == device))
+                .map(|r| r.id);
+            if from.as_deref() == Some(to.as_str()) {
+                return;
+            }
+            if let Some(from) = from
+                && let Some(mut out) = self.children(&from)
+            {
+                out.retain(|c| c["rid"] != device.as_str());
+                steps.push((("room".into(), from), json!({"children": out})));
+            }
+            into.push(json!({"rid": device, "rtype": "device"}));
+        } else {
+            if into
+                .iter()
+                .any(|c| c["rid"] == light.as_str() || c["rid"] == device.as_str())
+            {
+                return;
+            }
+            into.push(json!({"rid": light, "rtype": "light"}));
+        }
+        steps.push(((rtype, to), json!({"children": into})));
+        self.request(steps);
+    }
+
+    fn leave_zone(&mut self, zone: String, light: String) {
+        if self.rtype_of(&zone).as_deref() != Some("zone") {
+            return;
+        }
+        let device = self
+            .state
+            .as_ref()
+            .and_then(|s| s.get(&light))
+            .and_then(|l| l.pointer("/owner/rid"))
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+            .unwrap_or_default();
+        let Some(mut children) = self.children(&zone) else {
+            return;
+        };
+        let before = children.len();
+        children.retain(|c| c["rid"] != light.as_str() && c["rid"] != device.as_str());
+        if children.len() != before {
+            self.request(vec![(("zone".into(), zone), json!({"children": children}))]);
         }
     }
 
@@ -429,21 +766,17 @@ impl Link {
             t.abort();
         }
         self.adding = None;
-        let keep = (
-            self.view.status,
-            self.view.bridge_name.clone(),
-            self.view.lights,
-            self.view.rooms,
-        );
-        let rows = std::mem::take(&mut self.view.bridges);
-        let in_file = self.view.keys_in_file;
+        let old = std::mem::take(&mut self.view);
         self.view = View {
-            status: keep.0,
-            bridge_name: keep.1,
-            lights: keep.2,
-            rooms: keep.3,
-            bridges: rows,
-            keys_in_file: in_file,
+            status: old.status,
+            bridge_name: old.bridge_name,
+            lights: old.lights,
+            rooms: old.rooms,
+            bridges: old.bridges,
+            keys_in_file: old.keys_in_file,
+            home: old.home,
+            notice: old.notice,
+            notice_about: old.notice_about,
             ..View::default()
         };
     }
@@ -651,6 +984,7 @@ impl Link {
         if let Some(c) = self.conn.take() {
             c.abort();
         }
+        self.disconnected();
         self.view.lights = 0;
         self.view.rooms = 0;
         let Some(saved) = self.bridges.active().cloned() else {
@@ -662,9 +996,9 @@ impl Link {
         self.view.bridge_name = saved.name.clone();
         let (era, tx, opts) = (self.conn_era, self.tx.clone(), self.opts.clone());
         self.conn = Some(tokio::spawn(async move {
-            let send = |e| {
+            let send: Report = Arc::new(move |e| {
                 let _ = tx.send(Msg::Conn(era, e));
-            };
+            });
             let o = opts.clone();
             let id = saved.id.clone();
             let keys = tokio::task::spawn_blocking(move || o.secrets.get(&id))
@@ -679,6 +1013,15 @@ impl Link {
         }));
     }
 }
+
+/// A name for a room or zone as the bridge takes it: trimmed, 1 to 32 characters.
+pub fn clean_name(name: &str) -> Option<String> {
+    let name: String = name.trim().chars().take(NAME_MAX).collect();
+    (!name.is_empty()).then_some(name)
+}
+
+/// Where a connection reports.
+type Report = Arc<dyn Fn(ConnEvent) + Send + Sync>;
 
 fn problem(e: &Error) -> Problem {
     match e {
@@ -703,12 +1046,7 @@ fn trust_of(saved: &SavedBridge) -> Option<Trust> {
 /// Keeps the connection with a saved bridge: reads everything, then follows the
 /// events; when the bridge stops answering, retries ever more slowly and looks for it
 /// on the network by its id, in case its address changed.
-async fn stay_connected(
-    mut saved: SavedBridge,
-    keys: Keys,
-    opts: Arc<Options>,
-    send: impl Fn(ConnEvent),
-) {
+async fn stay_connected(mut saved: SavedBridge, keys: Keys, opts: Arc<Options>, send: Report) {
     let Some(trust) = trust_of(&saved) else {
         send(ConnEvent::Status(Status::KeyRefused));
         return;
@@ -764,7 +1102,7 @@ async fn session(
     trust: &Trust,
     keys: &Keys,
     opts: &Options,
-    send: &impl Fn(ConnEvent),
+    send: &Report,
 ) -> Result<(), Error> {
     let bridge = Bridge::with_roots(
         &saved.address,
@@ -772,23 +1110,23 @@ async fn session(
         Some(keys.app_key.clone()),
         opts.roots.clone(),
     )?;
+    let bridge = Arc::new(bridge);
     // The stream first, so no change is missed between the reading and the stream.
     let mut stream = bridge.events().await?;
-    let mut state: State = bridge.state().await?;
+    let state: State = bridge.state().await?;
+    let failed = send.clone();
+    let commander = Commander::spawn(bridge.clone(), move |target, e| {
+        failed(ConnEvent::Failed(target, e));
+    });
+    send(ConnEvent::Loaded {
+        state,
+        bridge: bridge.clone(),
+        commander,
+    });
     send(ConnEvent::Status(Status::Connected));
-    let counts = |s: &State| ConnEvent::Counts {
-        lights: s.lights().len(),
-        rooms: s.rooms().len(),
-    };
-    send(counts(&state));
     loop {
         match tokio::time::timeout(QUIET, stream.next()).await {
-            Ok(Some(Ok(events))) => {
-                for e in &events {
-                    state.apply(e);
-                }
-                send(counts(&state));
-            }
+            Ok(Some(Ok(events))) => send(ConnEvent::Events(events)),
             Ok(Some(Err(e))) => return Err(e),
             Ok(None) => return Ok(()),
             // Quiet for long: still there?

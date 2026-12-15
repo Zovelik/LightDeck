@@ -325,6 +325,10 @@ export component Field inherits Rectangle {
         vertical-alignment: center;
         overflow: elide;
     }
+    public function focus-input() {
+        input.focus();
+        input.select-all();
+    }
     input := TextInput {
         x: 12px;
         width: parent.width - 24px;
@@ -357,5 +361,261 @@ export component Meter inherits Rectangle {
         drop-shadow-color: Theme.lamp.with-alpha(0.6);
         drop-shadow-blur: 6px;
         animate width { duration: 400ms; }
+    }
+}
+
+// A switch: a slot sunk into the panel, its lamp lit when on, and a raised key that
+// slides to the right.
+export component Switch inherits Rectangle {
+    in property <bool> on;
+    in property <bool> enabled: true;
+    in property <string> accessible-name;
+    callback toggled(bool);
+
+    width: 48px;
+    height: 26px;
+    border-radius: 13px;
+    background: Theme.well;
+    border-width: 1px;
+    border-color: root.on && root.enabled ? Theme.accent.darker(0.4) : Theme.edge;
+    opacity: root.enabled ? 1 : 0.45;
+    accessible-role: switch;
+    accessible-label: root.accessible-name;
+    accessible-checked: root.on;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.toggled(!root.on); } }
+
+    Rectangle {
+        x: 6px;
+        y: 1px;
+        width: parent.width - 12px;
+        height: 1px;
+        background: Theme.well-shade;
+    }
+    Rectangle {
+        x: 8px;
+        y: parent.height;
+        width: parent.width - 16px;
+        height: 1px;
+        background: Theme.groove-light;
+    }
+    // The slot's lamp, on the side the key leaves free.
+    Led {
+        x: 8px;
+        y: (parent.height - self.height) / 2;
+        on: root.on && root.enabled;
+        opacity: root.on ? 1 : 0;
+        animate opacity { duration: 150ms; }
+    }
+    key := Rectangle {
+        x: root.on ? parent.width - self.width - 3px : 3px;
+        y: (parent.height - self.height) / 2;
+        width: 20px;
+        height: 20px;
+        border-radius: 10px;
+        background: touch.has-hover && root.enabled ? Theme.key.brighter(Theme.dark ? 0.12 : 0.02) : Theme.key;
+        border-width: 1px;
+        border-color: Theme.edge;
+        drop-shadow-color: Theme.shadow;
+        drop-shadow-offset-y: 1px;
+        drop-shadow-blur: 3px;
+        animate x { duration: 140ms; easing: ease-out; }
+        Bevel { x: 4px; width: key.width - 8px; }
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.toggled(!root.on); }
+    }
+}
+
+// A fader: a groove sunk into the panel, lit from the left as far as its value, and a
+// raised cap that the pointer drags. While dragged it shows where the pointer is, so a
+// value coming back from the bridge never pulls it away. With `track`, the groove shows
+// the scale itself (the whites, warm to cool) and is not lit.
+export component Slider inherits Rectangle {
+    in property <float> value;
+    in property <float> minimum: 0;
+    in property <float> maximum: 100;
+    in property <bool> enabled: true;
+    in property <brush> track;
+    in property <bool> scale;
+    in property <color> lit: Theme.lamp;
+    in property <string> accessible-name;
+    // Every position while dragged, then the last one when let go.
+    callback moved(float);
+    callback released(float);
+
+    property <length> cap: 14px;
+    property <float> grabbed;
+    // Let go: the position stays until the new value arrives (or a moment passes).
+    property <bool> holding;
+    property <float> shown: touch.pressed || root.holding ? root.grabbed : clamp(root.value, root.minimum, root.maximum);
+    property <float> ratio: root.maximum > root.minimum ? (root.shown - root.minimum) / (root.maximum - root.minimum) : 0;
+
+    pure function at(x: length) -> float {
+        root.minimum + clamp((x - root.cap / 2) / max(1px, root.width - root.cap), 0, 1) * (root.maximum - root.minimum)
+    }
+
+    height: 28px;
+    min-width: 96px;
+    opacity: root.enabled ? 1 : 0.45;
+    accessible-role: slider;
+    accessible-label: root.accessible-name;
+    accessible-value: round(root.shown);
+    accessible-value-minimum: root.minimum;
+    accessible-value-maximum: root.maximum;
+    accessible-enabled: root.enabled;
+    accessible-action-set-value(v) => {
+        if root.enabled {
+            root.moved(clamp(v.to-float(), root.minimum, root.maximum));
+            root.released(clamp(v.to-float(), root.minimum, root.maximum));
+        }
+    }
+
+    changed value => { root.holding = false; }
+
+    groove := Rectangle {
+        x: root.cap / 2 - 3px;
+        y: (parent.height - self.height) / 2;
+        width: parent.width - root.cap + 6px;
+        height: 8px;
+        border-radius: 4px;
+        background: root.scale ? root.track : Theme.well;
+        border-width: 1px;
+        border-color: Theme.edge;
+        // The shade of the groove's top edge.
+        Rectangle {
+            x: 4px;
+            y: 1px;
+            width: parent.width - 8px;
+            height: 1px;
+            background: Theme.well-shade;
+            opacity: root.scale ? 0.5 : 1;
+        }
+        if !root.scale: Rectangle {
+            x: 2px;
+            y: 2px;
+            height: parent.height - 4px;
+            width: max(0px, (parent.width - 4px) * root.ratio);
+            border-radius: 2px;
+            background: @linear-gradient(90deg, root.lit.darker(0.35) 0%, root.lit 100%);
+            drop-shadow-color: root.enabled ? root.lit.with-alpha(0.55) : transparent;
+            drop-shadow-blur: 6px;
+        }
+    }
+    // The light under the groove's bottom edge.
+    Rectangle {
+        x: groove.x + 4px;
+        y: groove.y + groove.height;
+        width: groove.width - 8px;
+        height: 1px;
+        background: Theme.groove-light;
+    }
+    // The cap, with a line across its middle.
+    Rectangle {
+        x: (root.width - root.cap) * root.ratio;
+        y: (parent.height - self.height) / 2;
+        width: root.cap;
+        height: 24px;
+        border-radius: 4px;
+        background: touch.pressed ? Theme.key.darker(0.05) : touch.has-hover && root.enabled ? Theme.key.brighter(Theme.dark ? 0.12 : 0.02) : Theme.key;
+        border-width: 1px;
+        border-color: Theme.edge;
+        drop-shadow-color: Theme.shadow;
+        drop-shadow-offset-y: 1px;
+        drop-shadow-blur: 4px;
+        Bevel { x: 2px; width: root.cap - 4px; }
+        Rectangle { x: 3px; y: 11px; width: root.cap - 6px; height: 1px; background: Theme.groove; }
+        Rectangle { x: 3px; y: 12px; width: root.cap - 6px; height: 1px; background: Theme.groove-light; }
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        pointer-event(e) => {
+            if e.button == PointerEventButton.left && e.kind == PointerEventKind.down {
+                root.grabbed = root.at(self.mouse-x);
+                root.moved(root.grabbed);
+            }
+            if e.button == PointerEventButton.left && e.kind == PointerEventKind.up {
+                root.holding = true;
+                root.released(root.grabbed);
+            }
+        }
+        moved => {
+            if self.pressed {
+                root.grabbed = root.at(self.mouse-x);
+                root.moved(root.grabbed);
+            }
+        }
+    }
+    Timer {
+        interval: 1500ms;
+        running: root.holding;
+        triggered => { root.holding = false; }
+    }
+}
+
+// A small raised key with a drawn symbol.
+export component IconButton inherits Rectangle {
+    in property <string> icon;
+    in property <bool> enabled: true;
+    in property <bool> lit;
+    in property <string> accessible-name;
+    callback clicked();
+
+    width: 36px;
+    height: 36px;
+    border-radius: Theme.radius-small;
+    background: !root.enabled ? Theme.well
+        : touch.pressed ? Theme.well
+        : touch.has-hover ? Theme.key.brighter(Theme.dark ? 0.12 : 0.02)
+        : Theme.key;
+    border-width: 1px;
+    border-color: Theme.edge;
+    drop-shadow-color: root.enabled && !touch.pressed ? Theme.shadow : transparent;
+    drop-shadow-offset-y: 1px;
+    drop-shadow-blur: 4px;
+    accessible-role: button;
+    accessible-label: root.accessible-name;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+
+    if root.enabled && !touch.pressed: Bevel { x: 4px; width: root.width - 8px; }
+    Icon {
+        icon: root.icon;
+        size: 18px;
+        color: !root.enabled ? Theme.text-off : root.lit ? Theme.accent : touch.has-hover ? Theme.text : Theme.text-dim;
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+}
+
+// A lamp's lens: a disc of its colour, glowing when it is on.
+export component Lens inherits Rectangle {
+    in property <color> colour;
+    in property <bool> on;
+    in property <length> size: 30px;
+    width: root.size;
+    height: root.size;
+    border-radius: root.size / 2;
+    background: root.on
+        ? @radial-gradient(circle, root.colour.brighter(0.25) 0%, root.colour 55%, root.colour.darker(0.45) 100%)
+        : @radial-gradient(circle, Theme.idle.brighter(0.1) 0%, Theme.idle 60%, Theme.idle.darker(0.4) 100%);
+    border-width: 1px;
+    border-color: Theme.edge;
+    drop-shadow-color: root.on ? root.colour.with-alpha(0.6) : transparent;
+    drop-shadow-blur: 12px;
+    // A highlight on the glass.
+    Rectangle {
+        x: parent.width * 0.22;
+        y: parent.height * 0.14;
+        width: parent.width * 0.4;
+        height: parent.height * 0.22;
+        border-radius: self.height / 2;
+        background: @linear-gradient(180deg, #ffffff60 0%, #ffffff00 100%);
     }
 }

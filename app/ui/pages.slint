@@ -135,8 +135,8 @@ export component SettingsPage inherits Rectangle {
         max-height: 100000px;
         interactive: false;
         mouse-drag-pan-enabled: false;
-        viewport-width: self.width;
-        viewport-height: max(self.height, content.preferred-height);
+        content-width: self.width;
+        content-height: max(self.height, content.preferred-height);
         content := VerticalLayout {
             x: 0px;
             y: 0px;
