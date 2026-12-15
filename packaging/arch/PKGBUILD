@@ -2,7 +2,7 @@
 # Builds LightDeck from the source archive attached to each GitHub release
 # (LightDeck-<version>-src.tar.gz).
 pkgname=lightdeck
-pkgver=0.1.0
+pkgver=1.0.0
 pkgrel=1
 pkgdesc="LightDeck: desktop controller for Philips Hue lights, on the local network"
 arch=('x86_64')

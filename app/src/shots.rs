@@ -139,6 +139,19 @@ fn shots() {
         .unwrap()
         .id
         .clone();
+    let automation = |name: &str| {
+        view.home
+            .automations
+            .iter()
+            .find(|a| a.name == name)
+            .unwrap()
+            .id
+            .clone()
+    };
+    let (wake, daylight) = (
+        automation("Weekday wake up"),
+        automation("Living room daylight"),
+    );
     let (handle, _sent) = crate::link::recorder();
     crate::wire(&ui, handle);
     ui.show().unwrap();
@@ -152,6 +165,7 @@ fn shots() {
                     language: lang.into(),
                     theme: theme.into(),
                     favourites: vec![relax.clone()],
+                    ..Config::default()
                 },
                 |_| {},
             );
@@ -162,22 +176,27 @@ fn shots() {
                     size: slint::LogicalSize::new(w as f32, h as f32),
                 });
                 let g = ui.global::<Home>();
-                let screens: [(&str, i32, &str, &str, &str, &str); 8] = [
-                    ("rooms", 0, "", "", "", ""),
-                    ("zones", 1, "", "", "", ""),
-                    ("room", 0, living.id.as_str(), "", "", ""),
-                    ("colour", 0, living.id.as_str(), sofa.as_str(), "", ""),
-                    ("scenes", 2, "", "", "", ""),
-                    ("scene", 2, "", "", sunset.as_str(), ""),
-                    ("devices", 4, "", "", "", ""),
-                    ("device", 4, "", "", "", new_id.as_str()),
+                let screens: [(&str, i32, &str, &str, &str, &str, &str); 12] = [
+                    ("rooms", 0, "", "", "", "", ""),
+                    ("zones", 1, "", "", "", "", ""),
+                    ("room", 0, living.id.as_str(), "", "", "", ""),
+                    ("colour", 0, living.id.as_str(), sofa.as_str(), "", "", ""),
+                    ("scenes", 2, "", "", "", "", ""),
+                    ("scene", 2, "", "", sunset.as_str(), "", ""),
+                    ("automations", 3, "", "", "", "", ""),
+                    ("automation", 3, "", "", "", "", wake.as_str()),
+                    ("automation-read-only", 3, "", "", "", "", daylight.as_str()),
+                    ("devices", 4, "", "", "", "", ""),
+                    ("device", 4, "", "", "", new_id.as_str(), ""),
+                    ("settings", 5, "", "", "", "", ""),
                 ];
-                for (name, page, group, light, scene, device) in screens {
+                for (name, page, group, light, scene, device, automation) in screens {
                     ui.set_page(page);
                     g.set_open_group(group.into());
                     g.set_open_light(light.into());
                     g.set_open_scene(scene.into());
                     g.set_open_device(device.into());
+                    g.set_open_automation(automation.into());
                     g.invoke_opened();
                     slint::platform::update_timers_and_animations();
                     let mut px = vec![Rgb8Pixel::default(); (w * h) as usize];
@@ -192,5 +211,5 @@ fn shots() {
             }
         }
     }
-    assert_eq!(n, 96);
+    assert_eq!(n, 144);
 }

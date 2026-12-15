@@ -3,6 +3,9 @@
 
 [graph]
 all-features = false
+# The systems LightDeck is built for: the tray icon's crate is a Windows dependency,
+# so its Linux GTK tree is left out.
+targets = ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu"]
 
 [advisories]
 # Unmaintained crates deep in Slint's tree are reported, not fatal.
@@ -23,8 +26,8 @@ allow = [
     "MPL-2.0",
     "LicenseRef-Slint-Royalty-free-2.0",
     "Unlicense",
-    # Mozilla's root certificates as data (webpki-root-certs, through reqwest's
-    # rustls-platform-verifier); LightDeck checks bridges against its own roots.
+    # Mozilla's root certificates as data (webpki-roots, for the update check on
+    # GitHub); LightDeck checks bridges against its own roots.
     "CDLA-Permissive-2.0",
 ]
 confidence-threshold = 0.9

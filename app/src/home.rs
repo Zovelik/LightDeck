@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use hue::State;
+use hue::automation::{self, Form, Template};
 use hue::color::{self, Rgb};
 use hue::model::{
     Device, Gamut, Group, GroupedLight, Light, Scene, Xy, kelvin_to_mirek, mirek_to_kelvin,
@@ -32,6 +33,10 @@ pub struct Home {
     pub devices: Vec<DeviceView>,
     /// The bridge is searching for new devices.
     pub searching: bool,
+    /// The automations, by name.
+    pub automations: Vec<AutomationView>,
+    /// The templates a new automation can be made from, by name.
+    pub templates: Vec<TemplateView>,
 }
 
 impl Home {
@@ -41,6 +46,10 @@ impl Home {
 
     pub fn scene(&self, id: &str) -> Option<&SceneView> {
         self.scenes.iter().find(|s| s.id == id)
+    }
+
+    pub fn automation(&self, id: &str) -> Option<&AutomationView> {
+        self.automations.iter().find(|a| a.id == id)
     }
 
     pub fn device(&self, id: &str) -> Option<&DeviceView> {
@@ -160,6 +169,39 @@ pub struct SceneLight {
     pub rgb: Rgb,
 }
 
+/// An automation of the bridge.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct AutomationView {
+    pub id: String,
+    pub name: String,
+    pub script: String,
+    /// Its template's name, as the bridge gives it.
+    pub template_name: String,
+    /// The template, when LightDeck has an editor for it and a schema to check it
+    /// against; None: shown read-only.
+    pub template: Option<Template>,
+    pub enabled: bool,
+    /// "running", "disabled", "errored" or "initializing".
+    pub status: String,
+    pub last_error: String,
+    /// The editor's fields, as the configuration has them.
+    pub form: Form,
+    /// Its rooms' and zones' names.
+    pub rooms: Vec<String>,
+    /// The configuration, shown as it is when there is no editor.
+    pub configuration: Value,
+    pub pending: bool,
+}
+
+/// A template a new automation can be made from.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TemplateView {
+    pub script: String,
+    pub name: String,
+    pub description: String,
+    pub template: Template,
+}
+
 /// What a device is, for its symbol.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Kind {
@@ -267,7 +309,73 @@ pub fn build(state: &State, intents: &Intents, new: &[String]) -> Home {
         searching: state
             .zigbee_device_discovery()
             .is_some_and(|d| d.status == "active"),
+        automations: automations(state, intents),
+        templates: templates(state),
     }
+}
+
+fn automations(state: &State, intents: &Intents) -> Vec<AutomationView> {
+    let scripts = state.behavior_scripts();
+    let mut out: Vec<AutomationView> = state
+        .behavior_instances()
+        .into_iter()
+        .filter(|b| !intents.deleting.contains_key(&b.id))
+        .map(|b| {
+            let script = scripts.iter().find(|s| s.id == b.script_id);
+            let template = script
+                .filter(|s| automation::schema_of(s).is_some())
+                .and_then(Template::of);
+            let form = template
+                .map(|t| t.read(&b.configuration))
+                .unwrap_or_default();
+            let pending = intents.waits("behavior_instance", &b.id);
+            // While a change waits, its status follows what was asked.
+            let status = if pending && b.status != "errored" {
+                if b.enabled { "running" } else { "disabled" }.to_owned()
+            } else {
+                b.status
+            };
+            AutomationView {
+                name: b.metadata.name,
+                script: b.script_id,
+                template_name: script.map(|s| s.metadata.name.clone()).unwrap_or_default(),
+                template,
+                enabled: b.enabled,
+                status,
+                last_error: b.last_error,
+                rooms: form
+                    .rooms
+                    .iter()
+                    .filter_map(|(id, _)| state.name_of(id))
+                    .collect(),
+                form,
+                configuration: b.configuration,
+                pending,
+                id: b.id,
+            }
+        })
+        .collect();
+    out.sort_by_key(|a| a.name.to_lowercase());
+    out
+}
+
+fn templates(state: &State) -> Vec<TemplateView> {
+    let mut out: Vec<TemplateView> = state
+        .behavior_scripts()
+        .into_iter()
+        .filter(|s| automation::schema_of(s).is_some())
+        .filter_map(|s| {
+            let template = Template::of(&s).filter(|t| t.creatable())?;
+            Some(TemplateView {
+                script: s.id,
+                name: s.metadata.name,
+                description: s.description,
+                template,
+            })
+        })
+        .collect();
+    out.sort_by_key(|t| t.name.to_lowercase());
+    out
 }
 
 /// The colour a light's setting (in a scene or a palette) gives on the screen.

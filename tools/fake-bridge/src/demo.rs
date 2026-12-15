@@ -206,23 +206,131 @@ pub fn resources(ids: &mut Ids, bridge_id: &str) -> Vec<Value> {
         "status": "connected", "mac_address": "00:17:88:01:00:00:00:01"}),
     );
 
-    let script = ids.fresh();
-    out.push(json!({
-        "id": script, "type": "behavior_script",
-        "description": "Get your body in the mood to wake up by fading on the lights in the morning.",
-        "metadata": {"name": "Wake up", "category": "automation"},
-        "configuration_schema": {"$ref": "basic_wake_up_config.json#"},
-        "trigger_schema": {}, "state_schema": {}, "version": "0.0.1",
-        "supported_features": []
-    }));
-    out.push(json!({
-        "id": ids.fresh(), "type": "behavior_instance",
-        "script_id": script, "enabled": true,
-        "configuration": {"when": {"time_point": {"type": "time", "time": {"hour": 7, "minute": 0}},
-                                   "recurrence_days": ["monday", "tuesday", "wednesday", "thursday", "friday"]},
-                          "where": [{"group": r(&living, "room")}], "fade_in_duration": {"seconds": 1800}},
-        "metadata": {"name": "Weekday wake up"},
-        "status": "running", "last_error": "", "dependees": []
-    }));
+    // Automation templates, as a bridge lists them (their schemas by reference), and
+    // an automation of each kind LightDeck edits, one it does not, and one in error.
+    let mut script = |ids: &mut Ids, name: &str, schema: &str, description: &str| {
+        let id = ids.fresh();
+        out.push(json!({
+            "id": id, "type": "behavior_script", "description": description,
+            "metadata": {"name": name, "category": "automation"},
+            "configuration_schema": {"$ref": schema},
+            "trigger_schema": {}, "state_schema": {}, "version": "0.0.1",
+            "supported_features": []
+        }));
+        id
+    };
+    let wake = script(
+        ids,
+        "Wake up",
+        "basic_wake_up_config.json#",
+        "Get your body in the mood to wake up by fading on the lights in the morning.",
+    );
+    let sleep = script(
+        ids,
+        "Go to sleep",
+        "basic_goto_sleep_config.json#",
+        "Fade the lights out slowly before bed.",
+    );
+    let timer = script(
+        ids,
+        "Timer",
+        "timer_config.json#",
+        "Turn the lights off after a while.",
+    );
+    let _schedule = script(
+        ids,
+        "Schedule",
+        "schedule_config.json#",
+        "Turn the lights on at a time of day.",
+    );
+    let motion = script(
+        ids,
+        "Motion sensor",
+        "motion_sensor_config.json#",
+        "Turn the lights on when motion is detected.",
+    );
+    let switch = script(
+        ids,
+        "Hue dimmer switch",
+        "dimmer_switch_config.json#",
+        "What the buttons of a dimmer switch do.",
+    );
+    let natural = script(
+        ids,
+        "Natural light",
+        "natural_light_config.json#",
+        "Follow the light of the day.",
+    );
+    let mut instance =
+        |ids: &mut Ids, script: &str, name: &str, enabled: bool, configuration: Value| {
+            out.push(json!({
+                "id": ids.fresh(), "type": "behavior_instance",
+                "script_id": script, "enabled": enabled, "configuration": configuration,
+                "metadata": {"name": name},
+                "status": if enabled { "running" } else { "disabled" }, "last_error": "",
+                "dependees": []
+            }));
+        };
+    instance(
+        ids,
+        &wake,
+        "Weekday wake up",
+        true,
+        json!({"when": {"time_point": {"type": "time", "time": {"hour": 7, "minute": 0}},
+                        "recurrence_days": ["monday", "tuesday", "wednesday", "thursday", "friday"]},
+               "where": [{"group": r(&living, "room")}], "fade_in_duration": {"seconds": 1800},
+               "style": "sunrise"}),
+    );
+    instance(
+        ids,
+        &sleep,
+        "Bedtime",
+        false,
+        json!({"when": {"time_point": {"type": "time", "time": {"hour": 23, "minute": 15}},
+                        "recurrence_days": ["sunday", "monday", "tuesday", "wednesday", "thursday"]},
+               "where": [{"group": r(&living, "room")}], "fade_out_duration": {"seconds": 900},
+               "end_state": "turn_off"}),
+    );
+    instance(
+        ids,
+        &timer,
+        "Kitchen timer",
+        false,
+        json!({"duration": {"seconds": 600}, "where": [{"group": r(&kitchen, "room")}],
+               "end_state": "turn_off"}),
+    );
+    instance(
+        ids,
+        &motion,
+        "Hallway motion",
+        true,
+        json!({"motion": {"motion_service": {"rid": "11d3c0de-0000-4000-8000-0000000000ff", "rtype": "motion"}},
+               "where": [{"group": r(&kitchen, "room")}],
+               "when": {"timeslots": [{"start_time": {"kind": "sunset"},
+                                       "on_motion": {"recall_single": [{"action": "all_on"}]},
+                                       "on_no_motion": {"after": {"minutes": 5},
+                                                        "recall_single": [{"action": "all_off"}]}}]}}),
+    );
+    instance(
+        ids,
+        &switch,
+        "Dimmer switch",
+        true,
+        json!({"device": r(&sdev, "device"), "model_id": "RWL022",
+               "buttons": {sbtn.clone(): {"on_short_release": {"recall_single": [{"action": "all_on"}]}}},
+               "where": [{"group": r(&living, "room")}]}),
+    );
+    instance(
+        ids,
+        &natural,
+        "Living room daylight",
+        true,
+        json!({"where": [{"group": r(&living, "room")}], "colour": "natural"}),
+    );
+    // An automation the bridge could not run.
+    instance(ids, &natural, "Old daylight", true, json!({"where": []}));
+    let last = out.len() - 1;
+    out[last]["status"] = json!("errored");
+    out[last]["last_error"] = json!("no group found");
     out
 }

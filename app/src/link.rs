@@ -12,6 +12,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use discovery::Found;
+use hue::automation::{self, Form, Template};
 use hue::color;
 use hue::tls::{fingerprint_text, parse_fingerprint};
 use hue::{Bridge, Commander, Error, Event, Identity, LightUpdate, Roots, State, Trust};
@@ -101,6 +102,17 @@ pub enum Cmd {
     DeviceRoom { device: String, room: String },
     /// A new device has been seen to: no longer shown as new.
     Settled(String),
+
+    /// An automation enabled or disabled.
+    Enable(String, bool),
+    /// An automation's settings, as its editor has them.
+    Configure(String, Form),
+    /// A new automation of a template, enabled.
+    NewAutomation {
+        script: String,
+        name: String,
+        form: Form,
+    },
 }
 
 /// A short message after a command that did not go through.
@@ -116,6 +128,8 @@ pub enum Notice {
     NotConnected,
     /// A serial number typed is not one.
     BadSerial,
+    /// An automation's settings do not follow its template: not sent.
+    Invalid,
 }
 
 /// The connection with the active bridge.
@@ -656,6 +670,14 @@ impl Link {
                 );
             }
             Cmd::DeviceRoom { device, room } => self.move_device(device, room),
+            Cmd::Enable(id, on) => {
+                self.request(vec![(
+                    ("behavior_instance".into(), id),
+                    json!({"enabled": on}),
+                )]);
+            }
+            Cmd::Configure(id, form) => self.configure(id, form),
+            Cmd::NewAutomation { script, name, form } => self.new_automation(script, name, form),
             Cmd::Settled(device) => {
                 self.new_devices.retain(|d| *d != device);
                 if let Some(known) = &mut self.known_devices {
@@ -712,6 +734,66 @@ impl Link {
         self.intents
             .add(target.clone(), &json!({"status": {"active": status}}), now);
         self.once(target, json!({"recall": {"action": action}}));
+    }
+
+    /// The template of a script and the schema its configurations follow.
+    fn template_of(&self, script: &str) -> Option<(Template, Value)> {
+        let s = self
+            .state
+            .as_ref()?
+            .behavior_scripts()
+            .into_iter()
+            .find(|s| s.id == script)?;
+        Some((Template::of(&s)?, automation::schema_of(&s)?))
+    }
+
+    /// A configuration checked against its schema; a notice when it does not follow it.
+    fn checked(&mut self, schema: &Value, config: Value, about: &str) -> Option<Value> {
+        let problems = automation::validate(schema, &config);
+        if problems.is_empty() {
+            Some(config)
+        } else {
+            self.notify(Notice::Invalid, about.to_owned());
+            None
+        }
+    }
+
+    fn configure(&mut self, id: String, form: Form) {
+        let Some(b) = self
+            .shown()
+            .and_then(|s| s.behavior_instances().into_iter().find(|b| b.id == id))
+        else {
+            return;
+        };
+        let Some((template, schema)) = self.template_of(&b.script_id) else {
+            return;
+        };
+        let config = template.apply(&b.configuration, &form);
+        if let Some(config) = self.checked(&schema, config, &b.metadata.name) {
+            self.request(vec![(
+                ("behavior_instance".into(), id),
+                json!({"configuration": config}),
+            )]);
+        }
+    }
+
+    fn new_automation(&mut self, script: String, name: String, form: Form) {
+        let Some(name) = clean_name(&name) else {
+            return;
+        };
+        let Some((template, schema)) = self.template_of(&script) else {
+            return;
+        };
+        let Some(config) = template.create(&form) else {
+            return;
+        };
+        if let Some(config) = self.checked(&schema, config, &name) {
+            self.post(
+                "behavior_instance",
+                json!({"script_id": script, "enabled": true, "configuration": config,
+                       "metadata": {"name": name}}),
+            );
+        }
     }
 
     /// The state as shown, with the changes waiting.
@@ -975,7 +1057,11 @@ impl Link {
     /// The type of what can be renamed or deleted: a room, zone, scene or device.
     fn named_type_of(&self, id: &str) -> Option<String> {
         let t = self.state.as_ref()?.type_of(id)?;
-        matches!(t, "room" | "zone" | "scene" | "device").then(|| t.to_owned())
+        matches!(
+            t,
+            "room" | "zone" | "scene" | "device" | "behavior_instance"
+        )
+        .then(|| t.to_owned())
     }
 
     fn create(&mut self, zone: bool, name: String) {

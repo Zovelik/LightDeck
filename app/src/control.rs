@@ -14,9 +14,14 @@ use slint::{
     ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, VecModel,
 };
 
-use crate::home::{DeviceView, GroupView, Home, Kind, LightView, SceneView};
+use hue::automation::{Field, Form, Template};
+
+use crate::home::{AutomationView, DeviceView, GroupView, Home, Kind, LightView, SceneView};
 use crate::link::{self, Cmd, Notice};
-use crate::{AppWindow, DeviceItem, GroupItem, LightItem, SceneItem, SceneLightItem, Tint};
+use crate::{
+    AppWindow, AutomationItem, DeviceItem, GroupChoiceItem, GroupItem, LightItem, SceneItem,
+    SceneLightItem, TemplateItem, Tint,
+};
 
 /// How many recent colours are kept.
 const RECENT: usize = 8;
@@ -34,6 +39,74 @@ thread_local! {
     static WHEELS: RefCell<Vec<([u64; 6], Image)>> = const { RefCell::new(Vec::new()) };
     /// The favourite scenes, kept in the settings.
     static FAVOURITES: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    /// The automation settings being edited.
+    static DRAFT: RefCell<Option<Draft>> = const { RefCell::new(None) };
+}
+
+/// The settings of an automation being edited, or of a new one.
+#[derive(Debug, Clone, PartialEq)]
+struct Draft {
+    /// The automation; empty for a new one.
+    id: String,
+    script: String,
+    template: Template,
+    form: Form,
+}
+
+impl Draft {
+    /// The settings as they would be sent, and whether they follow the template.
+    fn valid(&self, home: &Home) -> bool {
+        let config = if self.id.is_empty() {
+            self.template.create(&self.form)
+        } else {
+            home.automation(&self.id)
+                .map(|a| self.template.apply(&a.configuration, &self.form))
+        };
+        config.is_some_and(|c| hue::automation::validate(&self.template.schema(), &c).is_empty())
+    }
+}
+
+/// The settings a new automation of a template starts with.
+fn fresh_form(template: Template) -> Form {
+    Form {
+        hour: if template == Template::GoToSleep {
+            22
+        } else {
+            7
+        },
+        minute: if template == Template::GoToSleep {
+            30
+        } else {
+            0
+        },
+        days: [true, true, true, true, true, false, false],
+        rooms: Vec::new(),
+        minutes: if template == Template::Timer { 10 } else { 30 },
+        off_after_minutes: 0,
+        end_off: true,
+    }
+}
+
+fn kind(t: Option<Template>) -> i32 {
+    match t {
+        Some(Template::WakeUp) => 0,
+        Some(Template::GoToSleep) => 1,
+        Some(Template::Timer) => 2,
+        Some(Template::Schedule) => 3,
+        Some(Template::Motion) => 4,
+        Some(Template::Switch) => 5,
+        None => -1,
+    }
+}
+
+/// Changes the draft and shows it.
+fn edit_draft(ui: &AppWindow, change: impl FnOnce(&mut Draft)) {
+    DRAFT.with(|d| {
+        if let Some(d) = d.borrow_mut().as_mut() {
+            change(d);
+        }
+    });
+    LAST.with(|h| show_draft(ui, &h.borrow()));
 }
 
 /// The favourite scenes, from the settings.
@@ -43,6 +116,34 @@ pub fn set_favourites(ids: Vec<String>) {
 
 fn favourite(id: &str) -> bool {
     FAVOURITES.with(|f| f.borrow().iter().any(|x| x == id))
+}
+
+/// A favourite room or zone: its grouped_light, name, and whether it is on.
+pub type FavouriteRoom = (String, String, bool);
+/// A favourite scene: its id, name, and its room's name.
+pub type FavouriteScene = (String, String, String);
+
+/// The favourite rooms and zones (grouped_light, name, on) and scenes (id, name, its
+/// room's name), as the link reported them last.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn favourites_shown() -> (Vec<FavouriteRoom>, Vec<FavouriteScene>) {
+    LAST.with(|h| {
+        let h = h.borrow();
+        let rooms = h
+            .rooms
+            .iter()
+            .chain(&h.zones)
+            .filter(|g| favourite(&g.id))
+            .map(|g| (g.grouped.clone(), g.name.clone(), g.on))
+            .collect();
+        let scenes = h
+            .scenes
+            .iter()
+            .filter(|s| !s.smart && favourite(&s.id))
+            .map(|s| (s.id.clone(), s.name.clone(), s.group_name.clone()))
+            .collect();
+        (rooms, scenes)
+    })
 }
 
 /// Shows again what the link reported last (after a change of the favourites).
@@ -195,7 +296,64 @@ pub fn wire(ui: &AppWindow, handle: link::Handle) {
             room: room.into(),
         })
     });
-    g.on_settled(move |device| send(Cmd::Settled(device.into())));
+    let s = send.clone();
+    g.on_settled(move |device| s(Cmd::Settled(device.into())));
+    let s = send.clone();
+    g.on_enable(move |id, on| s(Cmd::Enable(id.into(), on)));
+    let weak = ui.as_weak();
+    let draft = move |change: Box<dyn FnOnce(&mut Draft)>| {
+        if let Some(ui) = weak.upgrade() {
+            edit_draft(&ui, change);
+        }
+    };
+    let d = draft.clone();
+    g.on_draft_hour(move |h| d(Box::new(move |f| f.form.hour = h.clamp(0, 23) as u8)));
+    let d = draft.clone();
+    g.on_draft_minute(move |m| d(Box::new(move |f| f.form.minute = m.clamp(0, 59) as u8)));
+    let d = draft.clone();
+    g.on_draft_day(move |i| {
+        d(Box::new(move |f| {
+            if let Some(day) = usize::try_from(i).ok().and_then(|i| f.form.days.get_mut(i)) {
+                *day = !*day;
+            }
+        }))
+    });
+    let d = draft.clone();
+    g.on_draft_group(move |id| {
+        let zone = LAST.with(|h| h.borrow().group(&id).map(|g| g.zone));
+        d(Box::new(move |f| {
+            let Some(zone) = zone else { return };
+            let before = f.form.rooms.len();
+            f.form.rooms.retain(|(r, _)| r.as_str() != id.as_str());
+            if f.form.rooms.len() == before {
+                let rtype = if zone { "zone" } else { "room" };
+                f.form.rooms.push((id.to_string(), rtype.to_owned()));
+            }
+        }))
+    });
+    let d = draft.clone();
+    g.on_draft_minutes(move |m| d(Box::new(move |f| f.form.minutes = m.clamp(0, 1440) as u32)));
+    let d = draft.clone();
+    g.on_draft_off_after(move |m| {
+        d(Box::new(move |f| {
+            f.form.off_after_minutes = m.clamp(0, 240) as u32
+        }))
+    });
+    g.on_draft_end_off(move |on| draft(Box::new(move |f| f.form.end_off = on)));
+    g.on_save_draft(move |name| {
+        let Some(d) = DRAFT.with(|d| d.borrow_mut().take()) else {
+            return;
+        };
+        if d.id.is_empty() {
+            send(Cmd::NewAutomation {
+                script: d.script,
+                name: name.into(),
+                form: d.form,
+            });
+        } else {
+            send(Cmd::Configure(d.id, d.form));
+        }
+    });
     g.on_opened({
         let weak = ui.as_weak();
         move || {
@@ -255,6 +413,7 @@ pub fn show(ui: &AppWindow, home: &Home, notice: Notice, about: &str) {
         Notice::NoAnswer => 2,
         Notice::NotConnected => 3,
         Notice::BadSerial => 4,
+        Notice::Invalid => 5,
     });
     g.set_notice_about(about.into());
     LAST.with(|h| *h.borrow_mut() = home.clone());
@@ -275,6 +434,23 @@ fn show_lists(ui: &AppWindow, home: &Home) {
     let scenes: Vec<SceneItem> = home.scenes.iter().map(scene_item).collect();
     if let Some(m) = sync(g.get_scenes(), scenes) {
         g.set_scenes(m);
+    }
+    let automations: Vec<AutomationItem> = home.automations.iter().map(automation_item).collect();
+    if let Some(m) = sync(g.get_automations(), automations) {
+        g.set_automations(m);
+    }
+    let templates: Vec<TemplateItem> = home
+        .templates
+        .iter()
+        .map(|t| TemplateItem {
+            script: t.script.as_str().into(),
+            name: t.name.as_str().into(),
+            description: t.description.as_str().into(),
+            kind: kind(Some(t.template)),
+        })
+        .collect();
+    if let Some(m) = sync(g.get_templates(), templates) {
+        g.set_templates(m);
     }
     let devices: Vec<DeviceItem> = home.devices.iter().map(device_item).collect();
     if let Some(m) = sync(g.get_devices(), devices) {
@@ -336,6 +512,8 @@ fn show_open(ui: &AppWindow, home: &Home) {
     if let Some(m) = sync(g.get_scene_lights(), lights) {
         g.set_scene_lights(m);
     }
+
+    show_draft(ui, home);
 
     let open = g.get_open_device();
     match home.device(&open) {
@@ -400,6 +578,7 @@ fn group_item(g: &GroupView) -> GroupItem {
             .count()
             .min(i32::MAX as usize) as i32,
         tints: ModelRc::new(VecModel::from(tints)),
+        favourite: favourite(&g.id),
         pending: g.pending,
     }
 }
@@ -426,6 +605,139 @@ fn scene_item(s: &SceneView) -> SceneItem {
         favourite: favourite(&s.id),
         pending: s.pending,
     }
+}
+
+/// The automation open or the new one: its draft, started when it opens.
+fn show_draft(ui: &AppWindow, home: &Home) {
+    let g = ui.global::<crate::Home>();
+    let (open, script) = (g.get_open_automation(), g.get_new_script());
+    let view = home.automation(&open);
+    if view.is_none() && !open.is_empty() {
+        g.set_open_automation(SharedString::new());
+    }
+    let template = home.templates.iter().find(|t| t.script == script.as_str());
+    if template.is_none() && !script.is_empty() {
+        g.set_new_script(SharedString::new());
+    }
+    let draft = DRAFT.with(|d| {
+        let mut d = d.borrow_mut();
+        let wanted = match (view, template) {
+            (Some(a), _) => a
+                .template
+                .map(|t| (a.id.clone(), a.script.clone(), t, a.form.clone())),
+            (None, Some(t)) => Some((
+                String::new(),
+                t.script.clone(),
+                t.template,
+                fresh_form(t.template),
+            )),
+            _ => None,
+        };
+        match wanted {
+            // The same one stays as edited; another starts from its settings.
+            Some((id, script, template, form)) => {
+                if d.as_ref().is_none_or(|x| x.id != id || x.script != script) {
+                    *d = Some(Draft {
+                        id,
+                        script,
+                        template,
+                        form,
+                    });
+                }
+            }
+            None => *d = None,
+        }
+        d.clone()
+    });
+    let mut item = match (view, template) {
+        (Some(a), _) => automation_item(a),
+        (None, Some(t)) => AutomationItem {
+            template_name: t.name.as_str().into(),
+            kind: kind(Some(t.template)),
+            days: ModelRc::new(VecModel::from(vec![false; 7])),
+            ..AutomationItem::default()
+        },
+        _ => return,
+    };
+    let mut groups = Vec::new();
+    if let Some(d) = &draft {
+        fields(&mut item, d.template);
+        set_form(&mut item, &d.form);
+        let picked = |id: &str| d.form.rooms.iter().any(|(r, _)| r == id);
+        groups = home
+            .rooms
+            .iter()
+            .chain(&home.zones)
+            .map(|grp| GroupChoiceItem {
+                id: grp.id.as_str().into(),
+                name: grp.name.as_str().into(),
+                zone: grp.zone,
+                picked: picked(&grp.id),
+            })
+            .collect();
+    }
+    g.set_draft_valid(draft.as_ref().is_some_and(|d| d.valid(home)));
+    g.set_draft(item);
+    if let Some(m) = sync(g.get_draft_groups(), groups) {
+        g.set_draft_groups(m);
+    }
+}
+
+fn fields(item: &mut AutomationItem, t: Template) {
+    for f in t.fields() {
+        match f {
+            Field::Time => item.has_time = true,
+            Field::Days => item.has_days = true,
+            Field::Rooms => item.has_rooms = true,
+            Field::FadeIn => item.has_fade_in = true,
+            Field::FadeOut => item.has_fade_out = true,
+            Field::Duration => item.has_duration = true,
+            Field::OffAfter => item.has_off_after = true,
+            Field::EndState => item.has_end_state = true,
+            Field::NoMotion => item.has_no_motion = true,
+        }
+    }
+}
+
+fn set_form(item: &mut AutomationItem, f: &Form) {
+    item.hour = i32::from(f.hour);
+    item.minute = i32::from(f.minute);
+    item.days = ModelRc::new(VecModel::from(f.days.to_vec()));
+    item.minutes = f.minutes.min(i32::MAX as u32) as i32;
+    item.off_after = f.off_after_minutes.min(i32::MAX as u32) as i32;
+    item.end_off = f.end_off;
+}
+
+fn automation_item(a: &AutomationView) -> AutomationItem {
+    // The settings as the bridge has them, for a template without an editor; long ones
+    // cut short.
+    let mut configuration = serde_json::to_string_pretty(&a.configuration).unwrap_or_default();
+    if configuration.chars().count() > 4000 {
+        configuration = configuration.chars().take(4000).collect::<String>() + "\n…";
+    }
+    let mut item = AutomationItem {
+        id: a.id.as_str().into(),
+        name: a.name.as_str().into(),
+        template_name: a.template_name.as_str().into(),
+        kind: kind(a.template),
+        enabled: a.enabled,
+        status: match a.status.as_str() {
+            "running" => 0,
+            "disabled" => 1,
+            "errored" => 2,
+            _ => 3,
+        },
+        error: a.last_error.as_str().into(),
+        room_names: a.rooms.join(", ").into(),
+        configuration: configuration.into(),
+        pending: a.pending,
+        ..AutomationItem::default()
+    };
+    set_form(&mut item, &a.form);
+    if let Some(t) = a.template {
+        fields(&mut item, t);
+    }
+    item
 }
 
 fn device_item(d: &DeviceView) -> DeviceItem {

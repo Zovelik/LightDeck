@@ -127,7 +127,8 @@ async fn pairing_waits_for_the_link_button() {
     assert_eq!(state.lights().len(), 5);
     assert_eq!(state.rooms().len(), 2);
     assert_eq!(state.scenes().len(), 4);
-    assert_eq!(state.behavior_instances().len(), 1);
+    assert_eq!(state.behavior_instances().len(), 7);
+    assert_eq!(state.behavior_scripts().len(), 7);
 }
 
 #[tokio::test]
@@ -339,4 +340,54 @@ async fn devices_are_identified_and_removed_and_smart_scenes_start() {
         .filter(|s| fake.resource(&s.id).unwrap()["status"]["active"] != "inactive")
         .collect();
     assert_eq!(active.len(), 1);
+}
+
+#[tokio::test]
+async fn automations_are_checked_set_and_switched() {
+    use hue::automation::{Form, Template, schema_of, validate};
+    let fake = start(CertKind::SelfSigned).await;
+    let bridge = paired(&fake).await;
+    let state = bridge.state().await.unwrap();
+    let scripts = state.behavior_scripts();
+    let script = scripts
+        .iter()
+        .find(|s| Template::of(s) == Some(Template::Schedule))
+        .unwrap();
+    let schema = schema_of(script).expect("a schema for an editable template");
+    let room = state.rooms()[0].id.clone();
+    let form = Form {
+        hour: 21,
+        minute: 30,
+        days: [false, false, false, false, false, true, true],
+        rooms: vec![(room.clone(), "room".into())],
+        // A schedule has no end: read back as "turn off", the default.
+        end_off: true,
+        ..Default::default()
+    };
+    let config = Template::Schedule.create(&form).unwrap();
+    assert!(validate(&schema, &config).is_empty());
+    let mut wrong = config.clone();
+    wrong["where"] = json!([]);
+    assert!(!validate(&schema, &wrong).is_empty(), "no room: refused");
+
+    let made = bridge
+        .post(
+            "behavior_instance",
+            &json!({"script_id": script.id, "enabled": true, "configuration": config,
+                    "metadata": {"name": "Evening"}}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(made.rtype, "behavior_instance");
+    let shown = fake.resource(&made.rid).unwrap();
+    assert_eq!(shown["status"], "running");
+    assert_eq!(Template::Schedule.read(&shown["configuration"]), form);
+
+    bridge
+        .put("behavior_instance", &made.rid, &json!({"enabled": false}))
+        .await
+        .unwrap();
+    assert_eq!(fake.resource(&made.rid).unwrap()["status"], "disabled");
+    bridge.delete("behavior_instance", &made.rid).await.unwrap();
+    assert!(fake.resource(&made.rid).is_none());
 }

@@ -3,13 +3,14 @@
 import { Theme } from "theme.slint";
 import { Icons } from "icons.slint";
 import { Bevel, Groove, Led, NavItem } from "widgets.slint";
-import { EmptyPage, Prefs, SettingsPage } from "pages.slint";
+import { EmptyPage, Prefs, SettingsPage, TrayText } from "pages.slint";
 import { AddBridge, FoundBridge, Link, SavedBridge } from "link.slint";
-import { DeviceItem, GroupItem, GroupsPage, Home, LightItem, LightPanel, NoticeBar, SceneItem, SceneLightItem, Tint } from "home.slint";
+import { AutomationItem, DeviceItem, GroupChoiceItem, GroupItem, GroupsPage, Home, LightItem, LightPanel, NoticeBar, SceneItem, SceneLightItem, TemplateItem, Tint } from "home.slint";
 import { SceneEditor, ScenesPage } from "scenes.slint";
 import { DevicePanel, DevicesPage } from "devices.slint";
+import { AutomationEditor, AutomationsPage } from "automations.slint";
 
-export { DeviceItem, FoundBridge, GroupItem, Home, LightItem, Link, Prefs, SavedBridge, SceneItem, SceneLightItem, Theme, Tint }
+export { TrayText, AutomationItem, DeviceItem, FoundBridge, GroupChoiceItem, TemplateItem, GroupItem, Home, LightItem, Link, Prefs, SavedBridge, SceneItem, SceneLightItem, Theme, Tint }
 
 export component AppWindow inherits Window {
     title: "LightDeck";
@@ -37,11 +38,14 @@ export component AppWindow inherits Window {
     // Another page: whatever was open closes.
     function go(page: int) {
         root.page = page;
-        if Home.open-group != "" || Home.open-light != "" || Home.open-scene != "" || Home.open-device != "" {
+        if Home.open-group != "" || Home.open-light != "" || Home.open-scene != "" || Home.open-device != ""
+            || Home.open-automation != "" || Home.new-script != "" {
             Home.open-group = "";
             Home.open-light = "";
             Home.open-scene = "";
             Home.open-device = "";
+            Home.open-automation = "";
+            Home.new-script = "";
             Home.opened();
         }
     }
@@ -155,8 +159,9 @@ export component AppWindow inherits Window {
                     zone: root.page == 1;
                 }
                 if root.page == 2 && Link.status == 2: ScenesPage { }
+                if root.page == 3 && Link.status == 2: AutomationsPage { }
                 if root.page == 4 && Link.status == 2: DevicesPage { }
-                if (root.page != 3 && root.page < 5 && Link.status != 2) || root.page == 3: EmptyPage {
+                if root.page < 5 && Link.status != 2: EmptyPage {
                     icon: root.icons[root.page];
                     title: [
                         @tr("Aucune pièce pour l'instant"),
@@ -184,6 +189,12 @@ export component AppWindow inherits Window {
         height: root.height;
     }
     if Home.open-scene != "" && Link.status == 2: SceneEditor {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+    }
+    if (Home.open-automation != "" || Home.new-script != "") && Link.status == 2: AutomationEditor {
         x: 0px;
         y: 0px;
         width: root.width;

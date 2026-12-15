@@ -554,3 +554,122 @@ fn devices_are_searched_named_placed_and_removed() {
     assert_eq!(sent(), vec![Cmd::Delete(lamp.id.clone())]);
     assert_eq!(g.get_open_device(), "");
 }
+
+#[test]
+fn automations_are_switched_and_edited() {
+    use crate::link::Cmd;
+    let (ui, mut sent, home) = home();
+    let wake = home
+        .automations
+        .iter()
+        .find(|a| a.name == "Weekday wake up")
+        .unwrap()
+        .clone();
+    let kitchen = home.rooms.iter().find(|r| r.name == "Kitchen").unwrap();
+    click(&ui, &find(&ui, "Automatisations"));
+    assert!(has(&ui, "Erreur du bridge : no group found"));
+
+    click(&ui, &find(&ui, "Activer ou désactiver Weekday wake up"));
+    assert_eq!(sent(), vec![Cmd::Enable(wake.id.clone(), false)]);
+
+    // Its editor: a later hour, Sunday too, and the kitchen.
+    click(&ui, &find(&ui, "Ouvrir Weekday wake up"));
+    click(&ui, &find(&ui, "Plus : Heure"));
+    click(&ui, &find(&ui, "dim."));
+    click(&ui, &find(&ui, "Kitchen"));
+    let draft = ui.global::<crate::Home>().get_draft();
+    assert_eq!(draft.hour, 8);
+    assert!(ui.global::<crate::Home>().get_draft_valid());
+    click(&ui, &find(&ui, "Enregistrer"));
+    let mut form = wake.form.clone();
+    form.hour = 8;
+    form.days[6] = true;
+    form.rooms.push((kitchen.id.clone(), "room".into()));
+    assert_eq!(sent(), vec![Cmd::Configure(wake.id.clone(), form)]);
+    assert_eq!(ui.global::<crate::Home>().get_open_automation(), "");
+
+    // Cancelled: nothing sent, and the next opening starts from the bridge's settings.
+    click(&ui, &find(&ui, "Ouvrir Weekday wake up"));
+    click(&ui, &find(&ui, "Living room"));
+    assert!(
+        !ui.global::<crate::Home>().get_draft_valid(),
+        "no room left: cannot be saved"
+    );
+    click(&ui, &find(&ui, "Annuler"));
+    click(&ui, &find(&ui, "Ouvrir Weekday wake up"));
+    assert_eq!(ui.global::<crate::Home>().get_draft().hour, 7);
+    assert!(ui.global::<crate::Home>().get_draft_valid());
+
+    // Deleted after a confirmation.
+    click(&ui, &find(&ui, "Supprimer"));
+    assert!(sent().is_empty(), "a confirmation first");
+    let confirm = ElementHandle::find_by_accessible_label(&ui, "Supprimer")
+        .last()
+        .unwrap();
+    click(&ui, &confirm);
+    assert_eq!(sent(), vec![Cmd::Delete(wake.id.clone())]);
+
+    // A template without an editor: its settings shown, nothing to save.
+    click(&ui, &find(&ui, "Ouvrir Living room daylight"));
+    assert!(!has(&ui, "Enregistrer"));
+    assert!(
+        ui.global::<crate::Home>()
+            .get_draft()
+            .configuration
+            .contains("natural")
+    );
+    click(&ui, &find(&ui, "Fermer"));
+    assert!(sent().is_empty());
+}
+
+#[test]
+fn an_automation_is_made_from_a_template() {
+    use crate::link::Cmd;
+    let (ui, mut sent, home) = home();
+    let timer = home
+        .templates
+        .iter()
+        .find(|t| t.template == hue::automation::Template::Timer)
+        .unwrap()
+        .script
+        .clone();
+    let kitchen = home.rooms.iter().find(|r| r.name == "Kitchen").unwrap();
+    click(&ui, &find(&ui, "Automatisations"));
+    click(&ui, &find(&ui, "Nouvelle automatisation"));
+    click(&ui, &find(&ui, "Timer"));
+    assert_eq!(ui.global::<crate::Home>().get_new_script(), timer.as_str());
+    assert!(!ui.global::<crate::Home>().get_draft_valid(), "no room yet");
+    ElementHandle::find_by_accessible_label(&ui, "Nom")
+        .find(|e| e.accessible_role() == Some(i_slint_backend_testing::AccessibleRole::TextInput))
+        .unwrap()
+        .set_accessible_value("Tea");
+    click(&ui, &find(&ui, "Kitchen"));
+    click(&ui, &find(&ui, "Plus : Durée"));
+    click(&ui, &find(&ui, "Créer"));
+    let cmds = sent();
+    let [Cmd::NewAutomation { script, name, form }] = cmds.as_slice() else {
+        panic!("{cmds:?}");
+    };
+    assert_eq!((script, name.as_str()), (&timer, "Tea"));
+    assert_eq!(form.minutes, 15);
+    assert_eq!(form.rooms, vec![(kitchen.id.clone(), "room".to_owned())]);
+    assert_eq!(ui.global::<crate::Home>().get_new_script(), "");
+}
+
+#[test]
+fn start_at_login_and_updates_are_settings() {
+    let (ui, saved) = window();
+    click(&ui, &find(&ui, "Réglages"));
+    assert!(!ui.global::<Prefs>().get_autostart(), "off by default");
+    assert!(ui.global::<Prefs>().get_updates(), "on by default");
+    let switch = |label: &str| {
+        ElementHandle::find_by_accessible_label(&ui, label)
+            .last()
+            .unwrap()
+    };
+    click(&ui, &switch("Lancer LightDeck à l'ouverture de session"));
+    assert!(saved.borrow().last().unwrap().autostart);
+    click(&ui, &switch("Rechercher les mises à jour au démarrage"));
+    assert!(!saved.borrow().last().unwrap().updates);
+    assert!(!ui.global::<Prefs>().get_updates());
+}

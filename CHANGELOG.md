@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 1.0.0
+
+The first release.
+
 - The application's foundation: the window with its sidebar (Rooms, Zones, Scenes,
   Automations, Devices, Settings), each page empty until a bridge is connected.
 - A sober look with depth, like an audio plug-in: raised panels with bevels and
@@ -52,3 +56,20 @@
 - The search for new devices, or for lamps by their serial number (linked to another
   system): progress while the bridge searches, each device found shown at once,
   marked new, to be made to blink, named and given a room.
+- Automations: every automation of the bridge with its template, whether it runs, is
+  off or failed (and the bridge's error), switched on or off in one click, renamed
+  and deleted (after a confirmation).
+- Editors for wake up, go to sleep, timer and schedule (time, days, rooms and zones,
+  fade, end), and for motion sensors (time without motion before the lights go off);
+  new ones made from the bridge's templates. Settings are checked against the
+  template's JSON schema before anything is sent, and only the fields edited change.
+  Templates LightDeck cannot edit are shown as they are, read only.
+- Windows: an icon in the notification area, its menu switching the favourite rooms
+  and zones (now marked with a star too) and showing the favourite scenes; closing the
+  window keeps LightDeck there.
+- Start at login (Settings, off by default), in the background where there is a tray.
+- One LightDeck at a time: starting it again brings its window forward.
+- Updates from the application: the latest release on GitHub is looked for at start
+  (Settings, can be turned off; LightDeck's only internet access) or on demand; the
+  installer is downloaded, checked against the release's `SHA256SUMS.txt`, and only
+  then run.
