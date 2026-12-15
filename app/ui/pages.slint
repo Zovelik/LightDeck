@@ -1,6 +1,7 @@
 import { Theme } from "theme.slint";
 import { Icons } from "icons.slint";
-import { Card, Icon, Led, Row, Segmented } from "widgets.slint";
+import { Button, Card, Icon, Led, Row, Segmented } from "widgets.slint";
+import { BridgesCard, Link } from "link.slint";
 
 // The application's own settings, shared with the Rust side.
 export global Prefs {
@@ -79,8 +80,14 @@ export component EmptyPage inherits Rectangle {
                 HorizontalLayout {
                     alignment: center;
                     padding-top: 6px;
-                    // A small well with its lamp off: nothing connected.
-                    Rectangle {
+                    // No bridge: the way to add one.
+                    if Link.status == 0: Button {
+                        text: @tr("Ajouter un bridge");
+                        primary: true;
+                        clicked => { Link.add(); }
+                    }
+                    // A small well with the bridge's lamp.
+                    if Link.status != 0: Rectangle {
                         height: 30px;
                         border-radius: 15px;
                         background: Theme.well;
@@ -100,10 +107,11 @@ export component EmptyPage inherits Rectangle {
                             alignment: center;
                             Led {
                                 y: (parent.height - self.height) / 2;
-                                on: false;
+                                on: true;
+                                lit: Link.status-color;
                             }
                             Text {
-                                text: @tr("Aucun bridge connecté");
+                                text: Link.status == 2 ? @tr("Connecté à {}", Link.bridge-name) : Link.status-text;
                                 font-size: 12.5px;
                                 color: Theme.text-dim;
                                 vertical-alignment: center;
@@ -138,6 +146,7 @@ export component SettingsPage inherits Rectangle {
             padding-bottom: 32px;
             spacing: 16px;
             alignment: start;
+            BridgesCard { }
             Card {
                 title: @tr("Apparence");
                 Row {

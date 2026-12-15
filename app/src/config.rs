@@ -1,6 +1,6 @@
 //! Settings kept between runs in a small TOML file (`%APPDATA%\LightDeck\config.toml`
 //! on Windows, `~/.config/LightDeck/config.toml` on Linux). Secrets never go here: the
-//! bridges' keys will live in the system keyring.
+//! bridges' keys live in the system keyring (`store::Secrets`).
 
 use std::fs;
 use std::path::PathBuf;
@@ -28,9 +28,14 @@ impl Default for Config {
 /// The themes offered, in the order of the choice on the Settings screen.
 pub const THEMES: [&str; 3] = ["auto", "dark", "light"];
 
+/// LightDeck's own folder in the user's configuration folder.
+pub fn dir() -> Option<PathBuf> {
+    Some(dirs::config_dir()?.join("LightDeck"))
+}
+
 impl Config {
     fn path() -> Option<PathBuf> {
-        Some(dirs::config_dir()?.join("LightDeck").join("config.toml"))
+        Some(dir()?.join("config.toml"))
     }
 
     /// The saved settings; the defaults when there are none or the file is unreadable

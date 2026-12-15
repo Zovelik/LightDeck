@@ -78,7 +78,7 @@ async fn certificates_are_checked() {
     // Another bridge's name: refused before anything is sent.
     assert!(matches!(
         trusted("001788fffe00beef").pair("lightdeck", "t").await,
-        Err(Error::Http(_))
+        Err(Error::Certificate(_))
     ));
     // Signify's authorities did not sign it.
     let real = Bridge::new(
@@ -91,7 +91,7 @@ async fn certificates_are_checked() {
     .unwrap();
     assert!(matches!(
         real.pair("lightdeck", "t").await,
-        Err(Error::Http(_))
+        Err(Error::Certificate(_))
     ));
 
     // A pinned certificate: only that one.
@@ -102,7 +102,7 @@ async fn certificates_are_checked() {
     fake.press_button();
     assert!(matches!(
         pinned.pair("lightdeck", "t").await,
-        Err(Error::Http(_))
+        Err(Error::Certificate(_))
     ));
 }
 

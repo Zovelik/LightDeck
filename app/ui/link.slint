@@ -1,0 +1,482 @@
+// The bridges: what the Rust side (src/link.rs) tells the window, the assistant that
+// adds a bridge, and their card in the settings.
+
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+import { Bevel, Button, Card, Field, Groove, Icon, Led, Meter, Row } from "widgets.slint";
+
+export struct FoundBridge {
+    id: string,
+    name: string,
+    model: string,
+    address: string,
+    signed: bool,
+    known: bool,
+}
+
+export struct SavedBridge {
+    id: string,
+    name: string,
+    address: string,
+    active: bool,
+}
+
+export global Link {
+    // The active bridge: 0 none, 1 connecting, 2 connected, 3 unreachable, 4 key refused,
+    // 5 certificate changed.
+    in property <int> status;
+    in property <string> bridge-name;
+    in property <int> lights;
+    in property <int> rooms;
+    in property <[SavedBridge]> bridges;
+    in property <bool> keys-in-file;
+
+    // The assistant. Steps: 0 search, 1 certificate, 2 link button.
+    in property <bool> adding;
+    in property <int> step;
+    in property <bool> searching;
+    in property <[FoundBridge]> found;
+    in property <bool> busy;
+    // 0 none, 1 bad address, 2 no answer, 3 not a bridge, 4 button not pressed,
+    // 5 refused, 6 not saved, 7 search unavailable.
+    in property <int> problem;
+    in property <string> candidate;
+    in property <string> fingerprint;
+    in property <int> seconds-left;
+    out property <int> pairing-seconds: 30;
+
+    callback add();
+    callback search();
+    callback connect(string);
+    callback accept-certificate();
+    callback retry-pairing();
+    callback cancel();
+    callback use-bridge(string);
+    callback forget(string);
+
+    // The status in words, for the sidebar and the empty pages.
+    out property <string> status-text: [
+        @tr("Aucun bridge"),
+        @tr("Connexion à {}…", root.bridge-name),
+        root.bridge-name,
+        @tr("{} ne répond pas", root.bridge-name),
+        @tr("{} a refusé la clé", root.bridge-name),
+        @tr("Le certificat de {} a changé", root.bridge-name)
+    ][root.status];
+    // The status lamp: lit when a bridge is in use, its colour telling how it goes.
+    out property <color> status-color: root.status == 2 ? Theme.ok : root.status == 1 ? Theme.lamp : Theme.error;
+
+    out property <string> problem-text: [
+        "",
+        @tr("Cette adresse n'est pas valable : saisissez une adresse IP, par exemple 192.168.1.20."),
+        @tr("Rien ne répond à cette adresse. Vérifiez qu'elle est juste et que le bridge est allumé."),
+        @tr("L'appareil à cette adresse n'est pas un bridge Hue."),
+        @tr("Le bouton n'a pas été pressé à temps."),
+        @tr("Le bridge a refusé la demande."),
+        @tr("Le bridge n'a pas pu être enregistré sur cet ordinateur."),
+        @tr("La recherche sur le réseau n'est pas disponible ici : saisissez l'adresse du bridge.")
+    ][root.problem];
+}
+
+// A text in the error colour, when there is one.
+component Problem inherits Text {
+    text: Link.problem-text;
+    font-size: 13px;
+    color: Theme.error;
+    wrap: word-wrap;
+}
+
+// A list sunk into the panel.
+component Well inherits Rectangle {
+    border-radius: Theme.radius-small;
+    background: Theme.well;
+    border-width: 1px;
+    border-color: Theme.edge;
+    Rectangle {
+        x: 6px;
+        y: 1px;
+        width: parent.width - 12px;
+        height: 1px;
+        background: Theme.well-shade;
+    }
+    Rectangle {
+        x: 8px;
+        y: parent.height;
+        width: parent.width - 16px;
+        height: 1px;
+        background: Theme.groove-light;
+    }
+    @children
+}
+
+component Heading inherits VerticalLayout {
+    in property <string> title;
+    in property <string> text;
+    spacing: 6px;
+    Text {
+        text: root.title;
+        font-size: 19px;
+        font-weight: 600;
+        color: Theme.text;
+        wrap: word-wrap;
+    }
+    if root.text != "": Text {
+        text: root.text;
+        font-size: 13.5px;
+        color: Theme.text-dim;
+        wrap: word-wrap;
+    }
+}
+
+// Step 0: the bridges on the network, or an address typed.
+component SearchStep inherits VerticalLayout {
+    spacing: 16px;
+    Heading {
+        title: @tr("Ajouter un bridge");
+        text: @tr("LightDeck cherche les bridges Hue sur votre réseau local. Rien ne passe par internet.");
+    }
+    Well {
+        min-height: 64px;
+        VerticalLayout {
+            padding: 6px;
+            spacing: 2px;
+            if Link.found.length == 0: HorizontalLayout {
+                padding: 12px;
+                spacing: 12px;
+                if Link.searching: Led {
+                    y: (parent.height - self.height) / 2;
+                    on: mod(animation-tick(), 1000ms) < 500ms;
+                }
+                Text {
+                    text: Link.searching
+                        ? @tr("Recherche sur le réseau…")
+                        : @tr("Aucun bridge trouvé. Vérifiez que cet ordinateur et le bridge sont sur le même réseau, ou saisissez son adresse ci-dessous.");
+                    font-size: 13.5px;
+                    color: Theme.text-dim;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                    horizontal-stretch: 1;
+                }
+            }
+            for bridge in Link.found: HorizontalLayout {
+                padding: 10px;
+                padding-left: 12px;
+                spacing: 12px;
+                Icon {
+                    y: (parent.height - self.height) / 2;
+                    icon: Icons.bridge;
+                    size: 22px;
+                    color: Theme.accent;
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 2px;
+                    Text {
+                        text: bridge.name;
+                        font-size: 14px;
+                        font-weight: 600;
+                        color: Theme.text;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: bridge.model + " · " + bridge.address;
+                        font-size: 12.5px;
+                        color: Theme.text-dim;
+                        overflow: elide;
+                    }
+                }
+                if bridge.known: Text {
+                    text: @tr("Déjà ajouté");
+                    font-size: 12.5px;
+                    color: Theme.text-dim;
+                    vertical-alignment: center;
+                }
+                Button {
+                    y: (parent.height - self.height) / 2;
+                    text: bridge.known ? @tr("Appairer de nouveau") : @tr("Choisir");
+                    primary: !bridge.known;
+                    enabled: !Link.busy;
+                    clicked => { Link.connect(bridge.address); }
+                }
+            }
+        }
+    }
+    Groove { }
+    VerticalLayout {
+        spacing: 8px;
+        Text {
+            text: @tr("Ou saisissez l'adresse IP du bridge");
+            font-size: 14px;
+            font-weight: 500;
+            color: Theme.text;
+        }
+        Text {
+            text: @tr("Elle figure dans l'application Hue (Réglages, Bridges) ou dans la liste des appareils de votre box.");
+            font-size: 12.5px;
+            color: Theme.text-dim;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            spacing: 10px;
+            address := Field {
+                horizontal-stretch: 1;
+                placeholder: "192.168.1.20";
+                accessible-name: @tr("Adresse IP du bridge");
+                accepted => { if !Link.busy { Link.connect(self.text); } }
+            }
+            Button {
+                text: Link.busy ? @tr("Connexion…") : @tr("Se connecter");
+                primary: true;
+                enabled: !Link.busy && address.text != "";
+                clicked => { Link.connect(address.text); }
+            }
+        }
+        if Link.problem != 0: Problem { }
+    }
+    HorizontalLayout {
+        spacing: 10px;
+        Button {
+            text: @tr("Relancer la recherche");
+            enabled: !Link.searching;
+            clicked => { Link.search(); }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        Button {
+            text: @tr("Annuler");
+            clicked => { Link.cancel(); }
+        }
+    }
+}
+
+// Step 1: a self-signed certificate, to accept or not.
+component TrustStep inherits VerticalLayout {
+    spacing: 16px;
+    HorizontalLayout {
+        spacing: 14px;
+        Icon {
+            icon: Icons.lock;
+            size: 28px;
+            color: Theme.accent;
+        }
+        Heading {
+            horizontal-stretch: 1;
+            title: @tr("Vérifier le certificat");
+            text: @tr("« {} » présente un certificat qu'il a signé lui-même, comme les bridges dont le logiciel n'est pas à jour. LightDeck ne peut pas prouver seul que c'est bien le vôtre.", Link.candidate);
+        }
+    }
+    Well {
+        VerticalLayout {
+            padding: 14px;
+            spacing: 6px;
+            Text {
+                text: @tr("Empreinte SHA-256");
+                font-size: 12px;
+                font-weight: 600;
+                letter-spacing: 0.4px;
+                color: Theme.text-dim;
+            }
+            Text {
+                text: Link.fingerprint;
+                font-size: 13px;
+                letter-spacing: 0.6px;
+                color: Theme.accent;
+                accessible-label: @tr("Empreinte SHA-256");
+            }
+        }
+    }
+    Text {
+        text: @tr("Si vous lui faites confiance, LightDeck n'acceptera plus que ce certificat pour ce bridge : une connexion avec un autre sera refusée. Mettre le bridge à jour avec l'application Hue évite cette question.");
+        font-size: 13px;
+        color: Theme.text-dim;
+        wrap: word-wrap;
+    }
+    HorizontalLayout {
+        spacing: 10px;
+        alignment: end;
+        Button {
+            text: @tr("Annuler");
+            clicked => { Link.cancel(); }
+        }
+        Button {
+            text: @tr("Faire confiance");
+            primary: true;
+            clicked => { Link.accept-certificate(); }
+        }
+    }
+}
+
+// Step 2: press the link button, while the seconds run.
+component PressStep inherits VerticalLayout {
+    property <bool> over: Link.problem != 0;
+    spacing: 18px;
+    Heading {
+        title: @tr("Appuyez sur le bouton du bridge");
+        text: @tr("Le gros bouton rond sur le dessus de « {} ». Il autorise LightDeck pour cet ordinateur.", Link.candidate);
+    }
+    HorizontalLayout {
+        alignment: center;
+        // The bridge's button seen from above: a sunk ring around a lit key.
+        Rectangle {
+            width: 112px;
+            height: 112px;
+            border-radius: 56px;
+            background: Theme.well;
+            border-width: 1px;
+            border-color: Theme.edge;
+            Rectangle {
+                width: 104px;
+                height: 104px;
+                border-radius: 52px;
+                background: @radial-gradient(circle, transparent 55%, root.over ? transparent : Theme.accent-glow 75%, transparent 100%);
+                opacity: root.over ? 0 : 0.55 + 0.45 * sin(360deg * animation-tick() / 1600ms);
+            }
+            Rectangle {
+                width: 76px;
+                height: 76px;
+                border-radius: 38px;
+                background: Theme.key;
+                border-width: 1px;
+                border-color: Theme.edge;
+                drop-shadow-color: Theme.shadow;
+                drop-shadow-offset-y: 2px;
+                drop-shadow-blur: 8px;
+                Bevel { x: 14px; width: 48px; }
+                Text {
+                    text: root.over ? "—" : @tr("{} s", Link.seconds-left);
+                    font-size: 20px;
+                    font-weight: 600;
+                    color: root.over ? Theme.text-off : Theme.accent;
+                    accessible-label: @tr("Secondes restantes");
+                }
+            }
+        }
+    }
+    Meter {
+        value: Link.seconds-left / Link.pairing-seconds;
+    }
+    if Link.problem != 0: Problem { }
+    HorizontalLayout {
+        spacing: 10px;
+        alignment: end;
+        Button {
+            text: @tr("Annuler");
+            clicked => { Link.cancel(); }
+        }
+        if root.over: Button {
+            text: @tr("Réessayer");
+            primary: true;
+            clicked => { Link.retry-pairing(); }
+        }
+    }
+}
+
+// The assistant, over the window.
+export component AddBridge inherits Rectangle {
+    background: Theme.dark ? #000000a0 : #00000050;
+    // The window behind takes no click while the assistant is open.
+    TouchArea { }
+    panel := Rectangle {
+        width: min(600px, root.width - 64px);
+        height: min(root.height - 48px, content.preferred-height);
+        background: Theme.panel;
+        border-radius: Theme.radius + 2px;
+        border-width: 1px;
+        border-color: Theme.edge;
+        drop-shadow-color: #000000a0;
+        drop-shadow-offset-y: 10px;
+        drop-shadow-blur: 36px;
+        Bevel { x: 10px; width: panel.width - 20px; }
+        content := VerticalLayout {
+            padding: 28px;
+            padding-top: 24px;
+            if Link.step == 0: SearchStep { }
+            if Link.step == 1: TrustStep { }
+            if Link.step == 2: PressStep { }
+        }
+    }
+}
+
+// The saved bridges, in the settings.
+export component BridgesCard inherits Card {
+    in-out property <string> forgetting;
+    title: @tr("Bridges");
+    if Link.bridges.length == 0: Row {
+        title: @tr("Aucun bridge");
+        note: @tr("Ajoutez votre bridge Hue pour commander vos lumières.");
+    }
+    for bridge in Link.bridges: HorizontalLayout {
+        spacing: 12px;
+        Led {
+            y: (parent.height - self.height) / 2;
+            on: bridge.active && Link.status != 0;
+            lit: Link.status-color;
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 3px;
+            Text {
+                text: bridge.name;
+                font-size: 14px;
+                font-weight: 500;
+                color: Theme.text;
+                overflow: elide;
+            }
+            Text {
+                text: root.forgetting == bridge.id
+                    ? @tr("LightDeck oubliera sa clé. Le bridge garde son autorisation, que vous pouvez retirer depuis votre compte Hue si vous en avez un.")
+                    : bridge.active ? @tr("{} · en cours d'utilisation", bridge.address) : bridge.address;
+                font-size: 12.5px;
+                color: Theme.text-dim;
+                wrap: word-wrap;
+            }
+        }
+        if root.forgetting == bridge.id: Button {
+            y: (parent.height - self.height) / 2;
+            text: @tr("Annuler");
+            clicked => { root.forgetting = ""; }
+        }
+        if root.forgetting == bridge.id: Button {
+            y: (parent.height - self.height) / 2;
+            text: @tr("Oublier ce bridge");
+            primary: true;
+            clicked => {
+                root.forgetting = "";
+                Link.forget(bridge.id);
+            }
+        }
+        if root.forgetting != bridge.id && !bridge.active: Button {
+            y: (parent.height - self.height) / 2;
+            text: @tr("Utiliser");
+            clicked => { Link.use-bridge(bridge.id); }
+        }
+        if root.forgetting != bridge.id: Button {
+            y: (parent.height - self.height) / 2;
+            text: @tr("Oublier");
+            clicked => { root.forgetting = bridge.id; }
+        }
+    }
+    if Link.status >= 4: Text {
+        text: Link.status == 4
+            ? @tr("Le bridge ne reconnaît plus LightDeck. Pour rétablir la connexion, ajoutez-le de nouveau puis choisissez Appairer de nouveau.")
+            : @tr("Le bridge présente un autre certificat que celui accepté : LightDeck refuse de s'y connecter. Si vous venez de le mettre à jour ou de le réinitialiser, ajoutez-le de nouveau pour vérifier le nouveau certificat.");
+        font-size: 12.5px;
+        color: Theme.error;
+        wrap: word-wrap;
+    }
+    if Link.keys-in-file: Text {
+        text: @tr("Aucun trousseau système n'est disponible : les clés des bridges sont enregistrées dans un fichier que vous seul pouvez lire.");
+        font-size: 12.5px;
+        color: Theme.accent;
+        wrap: word-wrap;
+    }
+    HorizontalLayout {
+        alignment: start;
+        Button {
+            text: @tr("Ajouter un bridge");
+            primary: true;
+            clicked => { Link.add(); }
+        }
+    }
+}

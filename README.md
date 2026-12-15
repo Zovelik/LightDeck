@@ -11,10 +11,10 @@ Philips and Hue are trademarks of Signify.
 
 ## Status
 
-In development: the window, its pages, the settings (theme, language) and the
-release chain are in place, with the Hue client (`crates/hue`), a simulated bridge
-and a command-line tool to try them; the pages come next. See
-[`docs/PLAN.md`](docs/PLAN.md) for the milestones and `CHANGELOG.md`.
+In development: LightDeck finds the bridges on the network, adds one (certificate
+check, link button) and stays connected to it; several bridges can be added. The
+control of rooms and lights comes next. See [`docs/PLAN.md`](docs/PLAN.md) for the
+milestones and `CHANGELOG.md`.
 
 ## Install
 
@@ -36,6 +36,17 @@ From the assets of a [release](../../releases):
 
 `SHA256SUMS.txt` lists the checksums of every file.
 
+### Data kept
+
+- `config.toml`: theme and language; `bridges.toml`: the bridges added (id, name,
+  address, and the fingerprint of a self-signed certificate accepted). Both in the
+  settings folder above.
+- The keys each bridge gave LightDeck: in the system keyring (Windows Credential
+  Manager; on Linux the Secret Service of GNOME Keyring or KWallet). Without one,
+  in `secrets.toml` in the settings folder, readable by you only, and the Settings
+  screen says so.
+- Forgetting a bridge in Settings removes its entry and its keys.
+
 ## Building
 
 - Run: `cargo run -p lightdeck`. Checks: `cargo fmt --all --check`,
@@ -49,7 +60,8 @@ From the assets of a [release](../../releases):
   in `dist/`.
 - Without a bridge: `cargo run -p fake-bridge` serves a simulated one on
   `127.0.0.1:8443` (Enter presses its link button; `--signed` writes a test
-  authority to `fake-bridge-ca.pem`).
+  authority to `fake-bridge-ca.pem`). With `--listen 0.0.0.0:8443 --announce` it
+  is announced on the network, so LightDeck's search finds it.
 - From a terminal: `cargo run -p huectl -- --help`. `huectl probe <address>`, then
   `huectl -b <address> pair` (press the link button) prints an application key;
   with `HUE_BRIDGE` and `HUE_KEY` set, `list`, `light`, `scene`, `search` and
@@ -76,8 +88,10 @@ From the assets of a [release](../../releases):
 
 | Path | Content |
 |---|---|
-| `app` | desktop application (Slint): window, pages, theme, settings |
+| `app` | desktop application (Slint): window, pages, theme, settings, the link with the bridges (`src/link.rs`) |
 | `app/translations` | the interface's texts in other languages than French (gettext `.po`) |
+| `crates/discovery` | finds bridges on the network (mDNS) |
+| `crates/store` | the bridges added (`bridges.toml`) and their keys (system keyring) |
 | `crates/hue` | client of the bridge's local API (CLIP v2): certificate checks, pairing, resources, commands at the bridge's pace, events |
 | `tools/fake-bridge` | a simulated bridge (HTTPS, CLIP v2, event stream, virtual link button) for the tests and for development |
 | `tools/huectl` | command-line client built on `crates/hue` |

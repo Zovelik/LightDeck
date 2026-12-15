@@ -20,6 +20,10 @@ struct Args {
     /// Seconds a device search lasts.
     #[arg(long, default_value_t = 3)]
     search_time: u64,
+    /// Announce the bridge on the network (mDNS), as a real one does, so LightDeck's
+    /// search finds it. Listen on a network address for this (`--listen 0.0.0.0:8443`).
+    #[arg(long)]
+    announce: bool,
 }
 
 #[tokio::main]
@@ -47,6 +51,12 @@ async fn main() -> anyhow::Result<()> {
         .map(|b| format!("{b:02X}"))
         .collect();
     println!("Certificate SHA-256: {}", fp.join(":"));
+    // Kept alive while the bridge runs: dropping it ends the announcement.
+    let _mdns = if args.announce {
+        Some(announce(&bridge.bridge_id, args.listen.port())?)
+    } else {
+        None
+    };
     if let Some(pem) = &bridge.ca_pem {
         std::fs::write("fake-bridge-ca.pem", pem)?;
         println!("Test authority written to fake-bridge-ca.pem");
@@ -70,4 +80,20 @@ async fn main() -> anyhow::Result<()> {
         }
     }
     Ok(())
+}
+
+/// Announces `_hue._tcp.local.` with the bridge id in the TXT record, on every
+/// interface's address.
+fn announce(bridge_id: &str, port: u16) -> anyhow::Result<mdns_sd::ServiceDaemon> {
+    let daemon = mdns_sd::ServiceDaemon::new()?;
+    let short = bridge_id[bridge_id.len() - 6..].to_ascii_uppercase();
+    let instance = format!("Hue Bridge - {short}");
+    let host = format!("fake-bridge-{short}.local.");
+    let props = [("bridgeid", bridge_id), ("modelid", "BSB002")];
+    let info =
+        mdns_sd::ServiceInfo::new("_hue._tcp.local.", &instance, &host, "", port, &props[..])?
+            .enable_addr_auto();
+    daemon.register(info)?;
+    println!("Announced on the network as {instance:?}");
+    Ok(daemon)
 }

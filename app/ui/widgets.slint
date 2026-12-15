@@ -237,3 +237,125 @@ export component Row inherits HorizontalLayout {
     }
     @children
 }
+
+// A raised key with a label: the accent's lamp lit on the primary action.
+export component Button inherits Rectangle {
+    in property <string> text;
+    in property <bool> primary;
+    in property <bool> enabled: true;
+    callback clicked();
+
+    height: 36px;
+    min-width: max(96px, label.preferred-width + 32px);
+    horizontal-stretch: 0;
+    border-radius: Theme.radius-small;
+    background: !root.enabled ? Theme.well
+        : touch.pressed ? Theme.well
+        : touch.has-hover ? Theme.key.brighter(Theme.dark ? 0.12 : 0.02)
+        : Theme.key;
+    border-width: 1px;
+    border-color: root.primary && root.enabled ? Theme.accent.darker(0.35) : Theme.edge;
+    drop-shadow-color: root.enabled && !touch.pressed ? Theme.shadow : transparent;
+    drop-shadow-offset-y: 1px;
+    drop-shadow-blur: 4px;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+
+    if root.enabled && !touch.pressed: Bevel { x: 4px; width: root.width - 8px; }
+    // The primary key's lamp: a soft glow along its bottom edge.
+    if root.primary && root.enabled: Rectangle {
+        x: 10px;
+        y: root.height - 3px;
+        width: root.width - 20px;
+        height: 2px;
+        border-radius: 1px;
+        background: @linear-gradient(90deg, transparent 0%, Theme.accent 50%, transparent 100%);
+    }
+    label := Text {
+        text: root.text;
+        font-size: 13.5px;
+        font-weight: 600;
+        color: !root.enabled ? Theme.text-off : root.primary ? Theme.accent : Theme.text;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+}
+
+// A line of text typed into a well.
+export component Field inherits Rectangle {
+    in property <string> placeholder;
+    in property <string> accessible-name;
+    in-out property <string> text <=> input.text;
+    callback accepted();
+
+    height: 38px;
+    min-width: 160px;
+    border-radius: Theme.radius-small;
+    background: Theme.well;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.accent.darker(0.2) : Theme.edge;
+    Rectangle {
+        x: 6px;
+        y: 1px;
+        width: parent.width - 12px;
+        height: 1px;
+        background: Theme.well-shade;
+    }
+    Rectangle {
+        x: 8px;
+        y: parent.height;
+        width: parent.width - 16px;
+        height: 1px;
+        background: Theme.groove-light;
+    }
+    if input.text == "": Text {
+        x: 12px;
+        width: parent.width - 24px;
+        text: root.placeholder;
+        font-size: 14px;
+        color: Theme.text-off;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    input := TextInput {
+        x: 12px;
+        width: parent.width - 24px;
+        font-size: 14px;
+        color: Theme.text;
+        selection-background-color: Theme.accent-soft.with-alpha(0.6);
+        selection-foreground-color: Theme.text;
+        vertical-alignment: center;
+        single-line: true;
+        accessible-label: root.accessible-name;
+        accepted => { root.accepted(); }
+    }
+}
+
+// A meter sunk into the panel, lit from the left as far as `value` (0 to 1).
+export component Meter inherits Rectangle {
+    in property <float> value;
+    height: 10px;
+    border-radius: 5px;
+    background: Theme.well;
+    border-width: 1px;
+    border-color: Theme.edge;
+    Rectangle {
+        x: 2px;
+        y: 2px;
+        height: parent.height - 4px;
+        width: max(0px, (parent.width - 4px) * clamp(root.value, 0, 1));
+        border-radius: 3px;
+        background: @linear-gradient(90deg, Theme.lamp.darker(0.25) 0%, Theme.lamp 100%);
+        drop-shadow-color: Theme.lamp.with-alpha(0.6);
+        drop-shadow-blur: 6px;
+        animate width { duration: 400ms; }
+    }
+}

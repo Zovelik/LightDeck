@@ -17,3 +17,12 @@
   bridge accepts; search for new lights.
 - `huectl`, a command-line client, and `fake-bridge`, a simulated bridge for tests
   and development.
+- Adding a bridge: LightDeck searches the local network (mDNS) and confirms each
+  bridge found, or takes its IP address; a self-signed certificate (old firmware)
+  is shown with its fingerprint and accepted only by the user; then the link
+  button, with a 30 second countdown.
+- Several bridges, one in use; forgetting one, after a confirmation. The keys live
+  in the system keyring, or in a file only the user can read when there is none.
+- The connection is kept: it resumes after a break, finds a bridge whose address
+  changed by its id, and stops with a clear message when the bridge refuses the key
+  or shows another certificate than the one accepted.
