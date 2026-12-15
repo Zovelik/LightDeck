@@ -866,3 +866,303 @@ msgstr "Rename the device"
 #: app/ui/devices.slint
 msgid "Par exemple : Lampe du bureau"
 msgstr "For example: Desk lamp"
+
+#: app/ui/automations.slint
+msgid "tous les jours"
+msgstr "every day"
+
+#: app/ui/automations.slint
+msgid "en semaine"
+msgstr "on weekdays"
+
+#: app/ui/automations.slint
+msgid "le week-end"
+msgstr "at weekends"
+
+#: app/ui/automations.slint
+msgid "une seule fois"
+msgstr "once"
+
+#: app/ui/automations.slint
+msgid "lun."
+msgstr "Mon"
+
+#: app/ui/automations.slint
+msgid "mar."
+msgstr "Tue"
+
+#: app/ui/automations.slint
+msgid "mer."
+msgstr "Wed"
+
+#: app/ui/automations.slint
+msgid "jeu."
+msgstr "Thu"
+
+#: app/ui/automations.slint
+msgid "ven."
+msgstr "Fri"
+
+#: app/ui/automations.slint
+msgid "sam."
+msgstr "Sat"
+
+#: app/ui/automations.slint
+msgid "dim."
+msgstr "Sun"
+
+#: app/ui/automations.slint
+msgid "{} · {} · {}"
+msgstr "{} · {} · {}"
+
+#: app/ui/automations.slint
+msgid "{} min · {}"
+msgstr "{} min · {}"
+
+#: app/ui/automations.slint
+msgid "{} · éteint après {} min sans mouvement"
+msgstr "{} · off after {} min without motion"
+
+#: app/ui/automations.slint
+msgid "Active"
+msgstr "Running"
+
+#: app/ui/automations.slint
+msgid "Désactivée"
+msgstr "Disabled"
+
+#: app/ui/automations.slint
+msgid "En erreur"
+msgstr "Error"
+
+#: app/ui/automations.slint
+msgid "Démarrage"
+msgstr "Starting"
+
+#: app/ui/automations.slint
+msgid "Moins : {}"
+msgstr "Less: {}"
+
+#: app/ui/automations.slint
+msgid "Plus : {}"
+msgstr "More: {}"
+
+#: app/ui/automations.slint
+msgid "Erreur du bridge : {}"
+msgstr "Bridge error: {}"
+
+#: app/ui/automations.slint
+msgid "Activer ou désactiver {}"
+msgstr "Enable or disable {}"
+
+#: app/ui/automations.slint
+msgid "Ouvrir {}"
+msgstr "Open {}"
+
+#: app/ui/automations.slint
+msgid "Nouvelle automatisation"
+msgstr "New automation"
+
+#: app/ui/automations.slint
+msgid "Choisissez un modèle du bridge. Les capteurs et les interrupteurs se règlent depuis leur automatisation existante."
+msgstr "Choose one of the bridge's templates. Sensors and switches are set up from their existing automation."
+
+#: app/ui/automations.slint
+msgid "Ce bridge ne propose aucun modèle que LightDeck sait régler."
+msgstr "This bridge offers no template LightDeck can set up."
+
+#: app/ui/automations.slint
+msgid "Aucune automatisation sur ce bridge."
+msgstr "No automations on this bridge."
+
+#: app/ui/automations.slint
+msgid "Les automatisations tournent dans le bridge, même quand LightDeck est fermé."
+msgstr "Automations run in the bridge, even when LightDeck is closed."
+
+#: app/ui/automations.slint
+msgid "Supprimer l'automatisation « {} » ?"
+msgstr "Delete the automation “{}”?"
+
+#: app/ui/automations.slint
+msgid "Elle disparaît du bridge, et de l'application Hue aussi."
+msgstr "It goes from the bridge, and from the Hue app too."
+
+#: app/ui/automations.slint
+msgid "Par exemple : Réveil en semaine"
+msgstr "For example: Weekday wake up"
+
+#: app/ui/automations.slint
+msgid "LightDeck ne sait pas modifier ce modèle sans risquer d'abîmer ses réglages : ils sont montrés tels que le bridge les a. Elle peut être activée, désactivée, renommée ou supprimée."
+msgstr "LightDeck cannot change this template without risking its settings: they are shown as the bridge has them. It can be enabled, disabled, renamed or deleted."
+
+#: app/ui/automations.slint
+msgid "Les actions de chaque bouton se règlent dans l'application Hue ; ici, l'interrupteur s'active, se désactive, se renomme ou se supprime."
+msgstr "Each button's actions are set in the Hue app; here, the switch can be enabled, disabled, renamed or deleted."
+
+#: app/ui/automations.slint
+msgid "Heure"
+msgstr "Time"
+
+#: app/ui/automations.slint
+msgid "Minutes"
+msgstr "Minutes"
+
+#: app/ui/automations.slint
+msgid "Jours"
+msgstr "Days"
+
+#: app/ui/automations.slint
+msgid "Pièces et zones"
+msgstr "Rooms and zones"
+
+#: app/ui/automations.slint
+msgid "Allumage progressif"
+msgstr "Fade in"
+
+#: app/ui/automations.slint
+msgid "Extinction progressive"
+msgstr "Fade out"
+
+#: app/ui/automations.slint
+msgid "Durée"
+msgstr "Duration"
+
+#: app/ui/automations.slint
+msgid "Éteindre après, sans mouvement"
+msgstr "Turn off after, without motion"
+
+#: app/ui/automations.slint
+msgid "{} min"
+msgstr "{} min"
+
+#: app/ui/automations.slint
+msgid "Éteindre ensuite"
+msgstr "Turn off afterwards"
+
+#: app/ui/automations.slint
+msgid "jamais"
+msgstr "never"
+
+#: app/ui/automations.slint
+msgid "À la fin"
+msgstr "At the end"
+
+#: app/ui/automations.slint
+msgid "Éteindre"
+msgstr "Turn off"
+
+#: app/ui/automations.slint
+msgid "Revenir comme avant"
+msgstr "Go back as before"
+
+#: app/ui/automations.slint
+msgid "Choisissez au moins une pièce ou une zone."
+msgstr "Choose at least one room or zone."
+
+#: app/ui/automations.slint
+msgid "Enregistrer"
+msgstr "Save"
+
+#: app/ui/automations.slint
+msgid "Renommer l'automatisation"
+msgstr "Rename the automation"
+
+#: app/ui/home.slint
+msgid "Ces réglages ne conviennent pas au modèle de « {} » : rien n'a été envoyé."
+msgstr "These settings do not fit the template of “{}”: nothing was sent."
+
+#: app/ui/pages.slint
+msgid "Afficher LightDeck"
+msgstr "Show LightDeck"
+
+#: app/ui/pages.slint
+msgid "Quitter"
+msgstr "Quit"
+
+#: app/ui/pages.slint
+msgid "Pièces favorites"
+msgstr "Favourite rooms"
+
+#: app/ui/pages.slint
+msgid "Scènes favorites"
+msgstr "Favourite scenes"
+
+#: app/ui/pages.slint
+msgid "Aucun favori : marquez des pièces et des scènes d'une étoile."
+msgstr "No favourites: mark rooms and scenes with a star."
+
+#: app/ui/pages.slint
+msgid "Éteindre {}"
+msgstr "Turn off {}"
+
+#: app/ui/pages.slint
+msgid "Allumer {}"
+msgstr "Turn on {}"
+
+#: app/ui/pages.slint
+msgid "Lancer LightDeck à l'ouverture de session"
+msgstr "Start LightDeck when you sign in"
+
+#: app/ui/pages.slint
+msgid "Il démarre dans la zone de notification, sans fenêtre (Windows)."
+msgstr "It starts in the notification area, without a window (Windows)."
+
+#: app/ui/pages.slint
+msgid "Mises à jour"
+msgstr "Updates"
+
+#: app/ui/pages.slint
+msgid "Rechercher les mises à jour au démarrage"
+msgstr "Look for updates at start"
+
+#: app/ui/pages.slint
+msgid "Une demande à GitHub : c'est le seul accès de LightDeck à Internet."
+msgstr "One request to GitHub: LightDeck's only access to the internet."
+
+#: app/ui/pages.slint
+msgid "Recherche…"
+msgstr "Looking…"
+
+#: app/ui/pages.slint
+msgid "LightDeck est à jour"
+msgstr "LightDeck is up to date"
+
+#: app/ui/pages.slint
+msgid "La version {} est disponible"
+msgstr "Version {} is available"
+
+#: app/ui/pages.slint
+msgid "Téléchargement de la version {}…"
+msgstr "Downloading version {}…"
+
+#: app/ui/pages.slint
+msgid "L'installation de la version {} a démarré"
+msgstr "The installation of version {} has started"
+
+#: app/ui/pages.slint
+msgid "La version {} est téléchargée et vérifiée"
+msgstr "Version {} is downloaded and checked"
+
+#: app/ui/pages.slint
+msgid "GitHub ne répond pas"
+msgstr "GitHub does not answer"
+
+#: app/ui/pages.slint
+msgid "Le téléchargement ne correspond pas à sa somme de contrôle : il a été supprimé"
+msgstr "The download does not match its checksum: it was deleted"
+
+#: app/ui/pages.slint
+msgid "Version installée : {}"
+msgstr "Installed version: {}"
+
+#: app/ui/pages.slint
+msgid "Le programme d'installation est vérifié (SHA-256) avant d'être lancé."
+msgstr "The installer is checked (SHA-256) before it runs."
+
+#: app/ui/pages.slint
+msgid "Installer"
+msgstr "Install"
+
+#: app/ui/pages.slint
+msgid "Rechercher maintenant"
+msgstr "Look now"

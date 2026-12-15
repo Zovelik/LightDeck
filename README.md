@@ -11,7 +11,7 @@ Philips and Hue are trademarks of Signify.
 
 ## Status
 
-In development: LightDeck finds the bridges on the network, adds one (certificate
+Version 1.0: LightDeck finds the bridges on the network, adds one (certificate
 check, link button) and stays connected to it; several bridges can be added. Rooms,
 zones and lights are commanded from the window: on/off, brightness, colour within
 each light's gamut, white temperature and effects; rooms and zones are created,
@@ -19,7 +19,10 @@ renamed and deleted, and lights dragged from one to another. Scenes are shown,
 captured from a room, edited light by light, given a dynamic palette, copied and
 marked as favourites; devices are listed with their firmware and state, made to
 blink, named, placed in a room or removed, and new ones are searched for. Automations
-come next. See [`docs/PLAN.md`](docs/PLAN.md) for the milestones and `CHANGELOG.md`.
+are listed, switched on and off, renamed and deleted; wake up, go to sleep, timer,
+schedule and motion sensor ones are edited (and the first four created) with their
+settings checked against the template's schema. On Windows, an icon in the
+notification area switches the favourite rooms and scenes. See [`docs/PLAN.md`](docs/PLAN.md) for the milestones and `CHANGELOG.md`.
 
 ## Install
 
@@ -41,9 +44,21 @@ From the assets of a [release](../../releases):
 
 `SHA256SUMS.txt` lists the checksums of every file.
 
+### Start at login, updates
+
+- Settings, *Start-up*: LightDeck starts when you sign in (off by default), in the
+  notification area on Windows (`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`)
+  or from `~/.config/autostart/lightdeck.desktop` on Linux.
+- Only one LightDeck runs at a time; starting it again brings its window forward
+  (it listens on `127.0.0.1:47811` for that).
+- Settings, *Updates*: at start, LightDeck asks GitHub for the latest release; this is
+  its only access to the internet, and it can be turned off. Installing downloads
+  the `.msi` (Windows) or the AppImage (Linux, saved in the Downloads folder),
+  checks it against `SHA256SUMS.txt`, and runs the `.msi` only if it matches.
+
 ### Data kept
 
-- `config.toml`: theme and language; `bridges.toml`: the bridges added (id, name,
+- `config.toml`: theme, language, favourites, start at login, update check; `bridges.toml`: the bridges added (id, name,
   address, and the fingerprint of a self-signed certificate accepted). Both in the
   settings folder above.
 - The keys each bridge gave LightDeck: in the system keyring (Windows Credential
@@ -97,11 +112,11 @@ From the assets of a [release](../../releases):
 
 | Path | Content |
 |---|---|
-| `app` | desktop application (Slint): window, pages, theme, settings, the link with the bridges (`src/link.rs`), the rooms and lights shown with the changes waiting for the bridge (`src/home.rs`, `src/control.rs`) |
+| `app` | desktop application (Slint): window, pages, theme, settings, the link with the bridges (`src/link.rs`), the rooms, lights, scenes and automations shown with the changes waiting for the bridge (`src/home.rs`, `src/control.rs`), the tray icon, start at login, single instance and updates (`src/tray.rs`, `src/autostart.rs`, `src/instance.rs`, `src/update.rs`) |
 | `app/translations` | the interface's texts in other languages than French (gettext `.po`) |
 | `crates/discovery` | finds bridges on the network (mDNS) |
 | `crates/store` | the bridges added (`bridges.toml`) and their keys (system keyring) |
-| `crates/hue` | client of the bridge's local API (CLIP v2): certificate checks, pairing, resources, commands at the bridge's pace, events, colours (sRGB, xy, gamuts, whites) |
+| `crates/hue` | client of the bridge's local API (CLIP v2): certificate checks, pairing, resources, commands at the bridge's pace, events, colours (sRGB, xy, gamuts, whites), automation templates and their JSON schemas (`src/automation.rs`) |
 | `tools/fake-bridge` | a simulated bridge (HTTPS, CLIP v2, event stream, virtual link button) for the tests and for development |
 | `tools/huectl` | command-line client built on `crates/hue` |
 | `tools/icon` | renders the icon (`assets/icon/*.svg`) to PNG and .ico |

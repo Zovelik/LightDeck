@@ -1,6 +1,6 @@
 import { Theme } from "theme.slint";
 import { Icons } from "icons.slint";
-import { Button, Card, Icon, Led, Row, Segmented } from "widgets.slint";
+import { Button, Card, Icon, Led, Row, Segmented, Switch } from "widgets.slint";
 import { BridgesCard, Link } from "link.slint";
 
 // The application's own settings, shared with the Rust side.
@@ -10,8 +10,33 @@ export global Prefs {
     // Index in [Automatique, Sombre, Clair]; drives Theme.mode.
     in-out property <int> theme: 0;
     in property <string> version;
+    // Start at login (in the background), and look for updates at start.
+    in property <bool> autostart;
+    in property <bool> updates;
+    // 0 not looked for, 1 looking, 2 up to date, 3 a newer version, 4 downloading,
+    // 5 its installer started, 6 saved (update-path), 7 GitHub did not answer,
+    // 8 the download did not match its checksum.
+    in property <int> update-state;
+    in property <string> update-version;
+    in property <string> update-path;
     callback set-language(int);
     callback set-theme(int);
+    callback set-autostart(bool);
+    callback set-updates(bool);
+    callback check-update();
+    callback install-update();
+}
+
+// The texts of the icon in the notification area, read by the Rust side.
+export global TrayText {
+    out property <string> show: @tr("Afficher LightDeck");
+    out property <string> quit: @tr("Quitter");
+    out property <string> rooms: @tr("Pièces favorites");
+    out property <string> scenes: @tr("Scènes favorites");
+    out property <string> none: @tr("Aucun favori : marquez des pièces et des scènes d'une étoile.");
+    public pure function room(name: string, on: bool) -> string {
+        on ? @tr("Éteindre {}", name) : @tr("Allumer {}", name)
+    }
 }
 
 // A screen with nothing to show yet: what will be here, and why it is empty.
@@ -171,6 +196,54 @@ export component SettingsPage inherits Rectangle {
                         index: Prefs.language;
                         accessible-name: @tr("Langue de l'interface");
                         chosen(i) => { Prefs.set-language(i); }
+                    }
+                }
+            }
+            Card {
+                title: @tr("Démarrage");
+                Row {
+                    title: @tr("Lancer LightDeck à l'ouverture de session");
+                    note: @tr("Il démarre dans la zone de notification, sans fenêtre (Windows).");
+                    Switch {
+                        on: Prefs.autostart;
+                        accessible-name: @tr("Lancer LightDeck à l'ouverture de session");
+                        toggled(on) => { Prefs.set-autostart(on); }
+                    }
+                }
+            }
+            Card {
+                title: @tr("Mises à jour");
+                Row {
+                    title: @tr("Rechercher les mises à jour au démarrage");
+                    note: @tr("Une demande à GitHub : c'est le seul accès de LightDeck à Internet.");
+                    Switch {
+                        on: Prefs.updates;
+                        accessible-name: @tr("Rechercher les mises à jour au démarrage");
+                        toggled(on) => { Prefs.set-updates(on); }
+                    }
+                }
+                Row {
+                    title: Prefs.update-state == 1 ? @tr("Recherche…")
+                        : Prefs.update-state == 2 ? @tr("LightDeck est à jour")
+                        : Prefs.update-state == 3 ? @tr("La version {} est disponible", Prefs.update-version)
+                        : Prefs.update-state == 4 ? @tr("Téléchargement de la version {}…", Prefs.update-version)
+                        : Prefs.update-state == 5 ? @tr("L'installation de la version {} a démarré", Prefs.update-version)
+                        : Prefs.update-state == 6 ? @tr("La version {} est téléchargée et vérifiée", Prefs.update-version)
+                        : Prefs.update-state == 7 ? @tr("GitHub ne répond pas")
+                        : Prefs.update-state == 8 ? @tr("Le téléchargement ne correspond pas à sa somme de contrôle : il a été supprimé")
+                        : @tr("Version installée : {}", Prefs.version);
+                    note: Prefs.update-state == 3 ? @tr("Le programme d'installation est vérifié (SHA-256) avant d'être lancé.")
+                        : Prefs.update-state == 6 ? Prefs.update-path
+                        : "";
+                    if Prefs.update-state == 3: Button {
+                        text: @tr("Installer");
+                        primary: true;
+                        clicked => { Prefs.install-update(); }
+                    }
+                    if Prefs.update-state != 3: Button {
+                        text: @tr("Rechercher maintenant");
+                        enabled: Prefs.update-state != 1 && Prefs.update-state != 4;
+                        clicked => { Prefs.check-update(); }
                     }
                 }
             }

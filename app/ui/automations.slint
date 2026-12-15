@@ -1,0 +1,643 @@
+// The automations of the active bridge: the list, a new one from a template, and the
+// editor of one (or its settings as they are, for a template LightDeck cannot edit).
+
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+import { Bevel, Button, Field, Groove, Icon, IconButton, Led, Segmented, Switch } from "widgets.slint";
+import { AutomationItem, Caption, GroupChoiceItem, Home, NameDialog, Panel, Pending, TemplateItem, Well } from "home.slint";
+
+export global Automations {
+    public pure function icon(kind: int) -> string {
+        kind == 0 ? Icons.sunrise
+        : kind == 1 ? Icons.moon
+        : kind == 2 ? Icons.timer
+        : kind == 3 ? Icons.calendar
+        : kind == 4 ? Icons.sensor
+        : kind == 5 ? Icons.switch
+        : Icons.automations
+    }
+
+    public pure function time(hour: int, minute: int) -> string {
+        (hour < 10 ? "0" : "") + hour + ":" + (minute < 10 ? "0" : "") + minute
+    }
+
+    public pure function days(d: [bool]) -> string {
+        d.length < 7 ? ""
+        : (d[0] && d[1] && d[2] && d[3] && d[4] && d[5] && d[6]) ? @tr("tous les jours")
+        : (d[0] && d[1] && d[2] && d[3] && d[4] && !d[5] && !d[6]) ? @tr("en semaine")
+        : (!d[0] && !d[1] && !d[2] && !d[3] && !d[4] && d[5] && d[6]) ? @tr("le week-end")
+        : (!d[0] && !d[1] && !d[2] && !d[3] && !d[4] && !d[5] && !d[6]) ? @tr("une seule fois")
+        : (d[0] ? @tr("lun.") + " " : "") + (d[1] ? @tr("mar.") + " " : "") + (d[2] ? @tr("mer.") + " " : "")
+            + (d[3] ? @tr("jeu.") + " " : "") + (d[4] ? @tr("ven.") + " " : "") + (d[5] ? @tr("sam.") + " " : "")
+            + (d[6] ? @tr("dim.") : "")
+    }
+
+    // What it does, in a few words.
+    public pure function summary(a: AutomationItem) -> string {
+        a.kind == 0 || a.kind == 1 || a.kind == 3 ? @tr("{} · {} · {}", Automations.time(a.hour, a.minute), Automations.days(a.days), a.room-names)
+        : a.kind == 2 ? @tr("{} min · {}", a.minutes, a.room-names)
+        : a.kind == 4 ? @tr("{} · éteint après {} min sans mouvement", a.room-names, a.minutes)
+        : a.template-name
+    }
+
+    public pure function status(s: int) -> string {
+        s == 0 ? @tr("Active") : s == 1 ? @tr("Désactivée") : s == 2 ? @tr("En erreur") : @tr("Démarrage")
+    }
+}
+
+// A number with its buttons to lower and raise it.
+component Stepper inherits HorizontalLayout {
+    in property <string> text;
+    in property <string> name;
+    callback down();
+    callback up();
+    spacing: 6px;
+    height: 36px;
+    IconButton {
+        icon: Icons.minus;
+        accessible-name: @tr("Moins : {}", root.name);
+        clicked => { root.down(); }
+    }
+    Well {
+        width: 84px;
+        accessible-role: AccessibleRole.text;
+        accessible-label: root.name;
+        accessible-value: root.text;
+        Text {
+            text: root.text;
+            font-size: 14px;
+            font-weight: 600;
+            color: Theme.text;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+    IconButton {
+        icon: Icons.plus;
+        accessible-name: @tr("Plus : {}", root.name);
+        clicked => { root.up(); }
+    }
+}
+
+// One line of the editor: what it sets, and how.
+component Setting inherits HorizontalLayout {
+    in property <string> title;
+    spacing: 16px;
+    Text {
+        width: 150px;
+        text: root.title;
+        font-size: 13.5px;
+        color: Theme.text-dim;
+        vertical-alignment: center;
+        wrap: word-wrap;
+    }
+    HorizontalLayout {
+        horizontal-stretch: 1;
+        alignment: start;
+        spacing: 6px;
+        @children
+    }
+}
+
+// A key that stays down while chosen (a day, a room).
+component Toggle inherits Rectangle {
+    in property <string> text;
+    in property <bool> picked;
+    in property <string> icon;
+    callback clicked();
+    height: 32px;
+    border-radius: Theme.radius-small;
+    background: root.picked ? Theme.key : touch.has-hover ? Theme.key-hover : Theme.well;
+    border-width: 1px;
+    border-color: root.picked ? Theme.accent.darker(0.3) : Theme.edge;
+    drop-shadow-color: root.picked ? Theme.shadow : transparent;
+    drop-shadow-offset-y: 1px;
+    drop-shadow-blur: 4px;
+    accessible-role: checkbox;
+    accessible-label: root.text;
+    accessible-checked: root.picked;
+    accessible-action-default => { root.clicked(); }
+    if root.picked: Bevel { x: 4px; width: root.width - 8px; }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 7px;
+        alignment: center;
+        if root.icon != "": Icon {
+            y: (parent.height - self.height) / 2;
+            icon: root.icon;
+            size: 14px;
+            color: root.picked ? Theme.accent : Theme.text-dim;
+        }
+        Text {
+            text: root.text;
+            font-size: 12.5px;
+            font-weight: root.picked ? 600 : 500;
+            color: root.picked ? Theme.text : Theme.text-dim;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// One automation in the list.
+component AutomationRow inherits Panel {
+    in property <AutomationItem> item;
+    height: root.item.status == 2 && root.item.error != "" ? 78px : 62px;
+    border-radius: Theme.radius-small + 2px;
+    drop-shadow-blur: 6px;
+    drop-shadow-offset-y: 2px;
+    function open() {
+        Home.open-automation = root.item.id;
+        Home.opened();
+    }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 14px;
+        spacing: 12px;
+        Well {
+            y: (parent.height - self.height) / 2;
+            width: 38px;
+            height: 38px;
+            Icon {
+                icon: Automations.icon(root.item.kind);
+                size: 20px;
+                color: root.item.enabled ? Theme.accent : Theme.text-dim;
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 3px;
+            HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    horizontal-stretch: 1;
+                    text: root.item.name;
+                    font-size: 14px;
+                    font-weight: 600;
+                    color: Theme.text;
+                    overflow: elide;
+                }
+                Pending {
+                    y: (parent.height - self.height) / 2;
+                    waiting: root.item.pending;
+                }
+            }
+            Text {
+                text: Automations.summary(root.item);
+                font-size: 12.5px;
+                color: Theme.text-dim;
+                overflow: elide;
+            }
+            if root.item.status == 2 && root.item.error != "": Text {
+                text: @tr("Erreur du bridge : {}", root.item.error);
+                font-size: 12.5px;
+                color: Theme.error;
+                overflow: elide;
+            }
+        }
+        HorizontalLayout {
+            width: 104px;
+            spacing: 8px;
+            Led {
+                y: (parent.height - self.height) / 2;
+                on: root.item.status != 1;
+                lit: root.item.status == 2 ? Theme.error : root.item.status == 0 ? Theme.ok : Theme.lamp;
+            }
+            Text {
+                text: Automations.status(root.item.status);
+                font-size: 12.5px;
+                color: root.item.status == 2 ? Theme.error : Theme.text-dim;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+        Switch {
+            y: (parent.height - self.height) / 2;
+            on: root.item.enabled;
+            accessible-name: @tr("Activer ou désactiver {}", root.item.name);
+            toggled(on) => { Home.enable(root.item.id, on); }
+        }
+        IconButton {
+            y: (parent.height - self.height) / 2;
+            icon: root.item.kind >= 0 ? Icons.rename : Icons.forward;
+            accessible-name: @tr("Ouvrir {}", root.item.name);
+            clicked => { root.open(); }
+        }
+    }
+}
+
+// The templates a new automation can be made from.
+component TemplatePicker inherits Rectangle {
+    callback done();
+    background: Theme.scrim;
+    TouchArea { clicked => { root.done(); } }
+    panel := Rectangle {
+        width: min(520px, root.width - 64px);
+        height: min(root.height - 48px, content.preferred-height);
+        background: Theme.panel;
+        border-radius: Theme.radius + 2px;
+        border-width: 1px;
+        border-color: Theme.edge;
+        drop-shadow-color: #000000a0;
+        drop-shadow-offset-y: 10px;
+        drop-shadow-blur: 36px;
+        TouchArea { }
+        Bevel { x: 10px; width: panel.width - 20px; }
+        content := VerticalLayout {
+            padding: 24px;
+            spacing: 10px;
+            Text {
+                text: @tr("Nouvelle automatisation");
+                font-size: 19px;
+                font-weight: 600;
+                color: Theme.text;
+            }
+            Text {
+                text: @tr("Choisissez un modèle du bridge. Les capteurs et les interrupteurs se règlent depuis leur automatisation existante.");
+                font-size: 13.5px;
+                color: Theme.text-dim;
+                wrap: word-wrap;
+            }
+            for t in Home.templates: Rectangle {
+                height: 56px;
+                border-radius: Theme.radius-small;
+                background: pick.has-hover ? Theme.key-hover : Theme.well;
+                border-width: 1px;
+                border-color: Theme.edge;
+                accessible-role: button;
+                accessible-label: t.name;
+                accessible-action-default => {
+                    Home.new-script = t.script;
+                    Home.opened();
+                    root.done();
+                }
+                HorizontalLayout {
+                    padding-left: 14px;
+                    padding-right: 14px;
+                    spacing: 12px;
+                    Icon {
+                        y: (parent.height - self.height) / 2;
+                        icon: Automations.icon(t.kind);
+                        size: 20px;
+                        color: pick.has-hover ? Theme.accent : Theme.text-dim;
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 2px;
+                        Text {
+                            text: t.name;
+                            font-size: 14px;
+                            font-weight: 600;
+                            color: Theme.text;
+                            overflow: elide;
+                        }
+                        Text {
+                            text: t.description;
+                            font-size: 12.5px;
+                            color: Theme.text-dim;
+                            overflow: elide;
+                        }
+                    }
+                }
+                pick := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        Home.new-script = t.script;
+                        Home.opened();
+                        root.done();
+                    }
+                }
+            }
+            if Home.templates.length == 0: Text {
+                text: @tr("Ce bridge ne propose aucun modèle que LightDeck sait régler.");
+                font-size: 13.5px;
+                color: Theme.text-dim;
+                wrap: word-wrap;
+            }
+            HorizontalLayout {
+                alignment: end;
+                Button {
+                    text: @tr("Annuler");
+                    clicked => { root.done(); }
+                }
+            }
+        }
+    }
+}
+
+// Every automation of the bridge.
+export component AutomationsPage inherits Rectangle {
+    property <bool> picking;
+
+    Flickable {
+        // The page scrolls inside the window: it never sets the window's size.
+        min-width: 0px;
+        min-height: 0px;
+        preferred-width: 0px;
+        preferred-height: 0px;
+        max-width: 100000px;
+        max-height: 100000px;
+        interactive: false;
+        mouse-drag-pan-enabled: false;
+        content-width: self.width;
+        content-height: max(self.height, list.preferred-height);
+        list := VerticalLayout {
+            x: 0px;
+            y: 0px;
+            width: root.width;
+            padding-left: 32px;
+            padding-right: 32px;
+            padding-bottom: 32px;
+            spacing: 10px;
+            alignment: start;
+            HorizontalLayout {
+                spacing: 16px;
+                height: 36px;
+                Text {
+                    horizontal-stretch: 1;
+                    text: Home.automations.length == 0
+                        ? @tr("Aucune automatisation sur ce bridge.")
+                        : @tr("Les automatisations tournent dans le bridge, même quand LightDeck est fermé.");
+                    font-size: 13.5px;
+                    color: Theme.text-dim;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                Button {
+                    text: @tr("Nouvelle automatisation");
+                    enabled: Home.templates.length > 0;
+                    clicked => { root.picking = true; }
+                }
+            }
+            for a in Home.automations: AutomationRow { item: a; }
+        }
+    }
+    if root.picking: TemplatePicker {
+        done => { root.picking = false; }
+    }
+}
+
+// The automation open, or the new one: its settings, checked before they are sent.
+export component AutomationEditor inherits Rectangle {
+    property <AutomationItem> draft: Home.draft;
+    property <bool> creating: Home.new-script != "";
+    property <bool> renaming;
+    property <bool> deleting;
+    property <length> chip: 140px;
+    property <int> per-row: max(1, floor((content.width - 48px - 166px + 6px) / (root.chip + 6px)));
+
+    function close() {
+        Home.open-automation = "";
+        Home.new-script = "";
+        Home.opened();
+    }
+
+    background: Theme.scrim;
+    TouchArea { clicked => { root.close(); } }
+    panel := Rectangle {
+        width: min(760px, root.width - 64px);
+        height: min(root.height - 48px, content.preferred-height);
+        background: Theme.panel;
+        border-radius: Theme.radius + 2px;
+        border-width: 1px;
+        border-color: Theme.edge;
+        drop-shadow-color: #000000a0;
+        drop-shadow-offset-y: 10px;
+        drop-shadow-blur: 36px;
+        TouchArea { }
+        Bevel { x: 10px; width: panel.width - 20px; }
+        content := VerticalLayout {
+            padding: 24px;
+            spacing: 14px;
+            HorizontalLayout {
+                spacing: 12px;
+                height: 38px;
+                Well {
+                    y: (parent.height - self.height) / 2;
+                    width: 38px;
+                    height: 38px;
+                    Icon {
+                        icon: Automations.icon(root.draft.kind);
+                        size: 20px;
+                        color: Theme.accent;
+                    }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    Text {
+                        text: root.deleting ? @tr("Supprimer l'automatisation « {} » ?", root.draft.name)
+                            : root.creating ? @tr("Nouvelle automatisation") : root.draft.name;
+                        font-size: root.deleting ? 15px : 19px;
+                        font-weight: 600;
+                        color: Theme.text;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: root.creating ? root.draft.template-name : @tr("{} · {}", root.draft.template-name, Automations.status(root.draft.status));
+                        font-size: 12.5px;
+                        color: Theme.text-dim;
+                        overflow: elide;
+                    }
+                }
+                Pending {
+                    y: (parent.height - self.height) / 2;
+                    waiting: root.draft.pending;
+                }
+                if !root.creating && !root.deleting: IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: Icons.rename;
+                    accessible-name: @tr("Renommer");
+                    clicked => { root.renaming = true; }
+                }
+                if !root.creating && !root.deleting: IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: Icons.delete;
+                    accessible-name: @tr("Supprimer");
+                    clicked => { root.deleting = true; }
+                }
+                IconButton {
+                    y: (parent.height - self.height) / 2;
+                    icon: Icons.close;
+                    accessible-name: @tr("Fermer");
+                    clicked => { root.close(); }
+                }
+            }
+            if root.deleting: Text {
+                text: @tr("Elle disparaît du bridge, et de l'application Hue aussi.");
+                font-size: 13px;
+                color: Theme.text-dim;
+            }
+            Groove { }
+            if root.creating: Setting {
+                title: @tr("Nom");
+                Field {
+                    width: 320px;
+                    text <=> root.name-text;
+                    placeholder: @tr("Par exemple : Réveil en semaine");
+                    accessible-name: @tr("Nom");
+                }
+            }
+            // A template LightDeck cannot edit: shown as it is, never changed.
+            if root.draft.kind < 0: Text {
+                text: @tr("LightDeck ne sait pas modifier ce modèle sans risquer d'abîmer ses réglages : ils sont montrés tels que le bridge les a. Elle peut être activée, désactivée, renommée ou supprimée.");
+                font-size: 13px;
+                color: Theme.text-dim;
+                wrap: word-wrap;
+            }
+            if root.draft.kind < 0: Well {
+                height: min(300px, settings.preferred-height + 20px);
+                clip: true;
+                settings := Text {
+                    x: 12px;
+                    y: 10px;
+                    width: parent.width - 24px;
+                    text: root.draft.configuration;
+                    font-size: 12px;
+                    color: Theme.text;
+                    wrap: word-wrap;
+                }
+            }
+            if root.draft.kind == 5: Text {
+                text: @tr("Les actions de chaque bouton se règlent dans l'application Hue ; ici, l'interrupteur s'active, se désactive, se renomme ou se supprime.");
+                font-size: 13px;
+                color: Theme.text-dim;
+                wrap: word-wrap;
+            }
+            if root.draft.has-time: Setting {
+                title: @tr("Heure");
+                Stepper {
+                    name: @tr("Heure");
+                    text: root.draft.hour < 10 ? "0" + root.draft.hour : "" + root.draft.hour;
+                    down => { Home.draft-hour(mod(root.draft.hour + 23, 24)); }
+                    up => { Home.draft-hour(mod(root.draft.hour + 1, 24)); }
+                }
+                Text {
+                    text: ":";
+                    font-size: 18px;
+                    color: Theme.text-dim;
+                    vertical-alignment: center;
+                }
+                Stepper {
+                    name: @tr("Minutes");
+                    text: root.draft.minute < 10 ? "0" + root.draft.minute : "" + root.draft.minute;
+                    down => { Home.draft-minute(mod(root.draft.minute + 55, 60)); }
+                    up => { Home.draft-minute(mod(root.draft.minute + 5, 60)); }
+                }
+            }
+            if root.draft.has-days: Setting {
+                title: @tr("Jours");
+                for d[i] in [@tr("lun."), @tr("mar."), @tr("mer."), @tr("jeu."), @tr("ven."), @tr("sam."), @tr("dim.")]: Toggle {
+                    width: 52px;
+                    text: d;
+                    picked: root.draft.days[i];
+                    clicked => { Home.draft-day(i); }
+                }
+            }
+            if root.draft.has-rooms: Setting {
+                title: @tr("Pièces et zones");
+                Rectangle {
+                    horizontal-stretch: 1;
+                    height: ceil(Home.draft-groups.length / root.per-row) * 38px;
+                    for g[i] in Home.draft-groups: Toggle {
+                        x: mod(i, root.per-row) * (root.chip + 6px);
+                        y: floor(i / root.per-row) * 38px;
+                        width: root.chip;
+                        text: g.name;
+                        icon: g.zone ? Icons.zones : Icons.rooms;
+                        picked: g.picked;
+                        clicked => { Home.draft-group(g.id); }
+                    }
+                }
+            }
+            if root.draft.has-fade-in || root.draft.has-fade-out || root.draft.has-duration || root.draft.has-no-motion: Setting {
+                title: root.draft.has-fade-in ? @tr("Allumage progressif")
+                    : root.draft.has-fade-out ? @tr("Extinction progressive")
+                    : root.draft.has-duration ? @tr("Durée")
+                    : @tr("Éteindre après, sans mouvement");
+                Stepper {
+                    name: root.draft.has-fade-in ? @tr("Allumage progressif")
+                        : root.draft.has-fade-out ? @tr("Extinction progressive")
+                        : root.draft.has-duration ? @tr("Durée")
+                        : @tr("Éteindre après, sans mouvement");
+                    text: @tr("{} min", root.draft.minutes);
+                    down => { Home.draft-minutes(max(root.draft.has-duration ? 1 : 0, root.draft.minutes - 5)); }
+                    up => { Home.draft-minutes(min(root.draft.has-duration ? 1440 : 60, root.draft.minutes + 5)); }
+                }
+            }
+            if root.draft.has-off-after: Setting {
+                title: @tr("Éteindre ensuite");
+                Stepper {
+                    name: @tr("Éteindre ensuite");
+                    text: root.draft.off-after == 0 ? @tr("jamais") : @tr("{} min", root.draft.off-after);
+                    down => { Home.draft-off-after(max(0, root.draft.off-after - 15)); }
+                    up => { Home.draft-off-after(min(240, root.draft.off-after + 15)); }
+                }
+            }
+            if root.draft.has-end-state: Setting {
+                title: @tr("À la fin");
+                Segmented {
+                    labels: [@tr("Éteindre"), @tr("Revenir comme avant")];
+                    index: root.draft.end-off ? 0 : 1;
+                    accessible-name: @tr("À la fin");
+                    chosen(i) => { Home.draft-end-off(i == 0); }
+                }
+            }
+            Groove { }
+            HorizontalLayout {
+                spacing: 10px;
+                if root.draft.kind >= 0 && root.draft.has-rooms && !Home.draft-valid: Text {
+                    horizontal-stretch: 1;
+                    text: @tr("Choisissez au moins une pièce ou une zone.");
+                    font-size: 13px;
+                    color: Theme.error;
+                    vertical-alignment: center;
+                }
+                Rectangle { horizontal-stretch: 1; }
+                if root.deleting: Button {
+                    text: @tr("Annuler");
+                    clicked => { root.deleting = false; }
+                }
+                if root.deleting: Button {
+                    text: @tr("Supprimer");
+                    primary: true;
+                    clicked => {
+                        root.deleting = false;
+                        Home.delete(root.draft.id);
+                        root.close();
+                    }
+                }
+                if !root.deleting: Button {
+                    text: root.draft.kind >= 0 && root.draft.kind != 5 ? @tr("Annuler") : @tr("Fermer");
+                    clicked => { root.close(); }
+                }
+                if !root.deleting && root.draft.kind >= 0 && root.draft.kind != 5: Button {
+                    text: root.creating ? @tr("Créer") : @tr("Enregistrer");
+                    primary: true;
+                    enabled: Home.draft-valid && (!root.creating || root.name-text != "");
+                    clicked => {
+                        Home.save-draft(root.name-text);
+                        root.close();
+                    }
+                }
+            }
+        }
+    }
+    property <string> name-text;
+    if root.renaming: NameDialog {
+        title: @tr("Renommer l'automatisation");
+        initial: root.draft.name;
+        action: @tr("Renommer");
+        done(name) => {
+            root.renaming = false;
+            Home.rename(root.draft.id, name);
+        }
+        cancel => { root.renaming = false; }
+    }
+}

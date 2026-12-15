@@ -51,6 +51,7 @@ export struct GroupItem {
     count: int,
     unreachable: int,
     tints: [Tint],
+    favourite: bool,
     pending: bool,
 }
 
@@ -106,6 +107,56 @@ export struct DeviceItem {
     pending: bool,
 }
 
+// A room or zone an automation can act on.
+export struct GroupChoiceItem {
+    id: string,
+    name: string,
+    zone: bool,
+    picked: bool,
+}
+
+export struct AutomationItem {
+    id: string,
+    name: string,
+    template-name: string,
+    // -1 no editor (read-only), 0 wake up, 1 go to sleep, 2 timer, 3 schedule,
+    // 4 motion sensor, 5 switch.
+    kind: int,
+    enabled: bool,
+    // 0 running, 1 disabled, 2 errored, 3 starting.
+    status: int,
+    error: string,
+    hour: int,
+    minute: int,
+    // Monday first.
+    days: [bool],
+    room-names: string,
+    // A fade, a timer's length or the delay without motion.
+    minutes: int,
+    off-after: int,
+    end-off: bool,
+    // The fields its editor shows.
+    has-time: bool,
+    has-days: bool,
+    has-rooms: bool,
+    has-fade-in: bool,
+    has-fade-out: bool,
+    has-duration: bool,
+    has-off-after: bool,
+    has-end-state: bool,
+    has-no-motion: bool,
+    // Its configuration as the bridge has it, shown when there is no editor.
+    configuration: string,
+    pending: bool,
+}
+
+export struct TemplateItem {
+    script: string,
+    name: string,
+    description: string,
+    kind: int,
+}
+
 export global Home {
     in property <[GroupItem]> rooms;
     in property <[GroupItem]> zones;
@@ -136,6 +187,17 @@ export global Home {
     in property <DeviceItem> device;
     // The bridge is searching for new devices.
     in property <bool> searching;
+    // The automations, and the templates a new one can be made from.
+    in property <[AutomationItem]> automations;
+    in property <[TemplateItem]> templates;
+    // The automation open, "" when none; a new one is made from new-script.
+    in-out property <string> open-automation;
+    in-out property <string> new-script;
+    // The settings being edited (of the one open, or of the new one), and the rooms
+    // and zones it may act on.
+    in property <AutomationItem> draft;
+    in property <[GroupChoiceItem]> draft-groups;
+    in property <bool> draft-valid;
 
     // open-group or open-light changed.
     callback opened();
@@ -173,6 +235,17 @@ export global Home {
     callback device-room(string, string);
     // A new device seen to.
     callback settled(string);
+    callback enable(string, bool);
+    // The draft's settings changed by its editor.
+    callback draft-hour(int);
+    callback draft-minute(int);
+    callback draft-day(int);
+    callback draft-group(string);
+    callback draft-minutes(int);
+    callback draft-off-after(int);
+    callback draft-end-off(bool);
+    // The draft saved: the automation open changed, or the new one made with this name.
+    callback save-draft(string);
 
     public pure function effect-name(e: string) -> string {
         e == "" ? @tr("Aucun")
@@ -195,6 +268,7 @@ export global Home {
         ? (root.notice-about == "" ? @tr("Le bridge ne répond pas : la commande n'est pas passée.") : @tr("Le bridge ne répond pas : la commande pour « {} » n'est pas passée.", root.notice-about))
         : root.notice == 3 ? @tr("Aucun bridge n'est connecté.")
         : root.notice == 4 ? @tr("Un numéro de série compte 6 caractères, chiffres et lettres de A à F.")
+        : root.notice == 5 ? @tr("Ces réglages ne conviennent pas au modèle de « {} » : rien n'a été envoyé.", root.notice-about)
         : "";
 }
 
@@ -443,6 +517,12 @@ component GroupCard inherits Panel {
                     mouse-cursor: pointer;
                     clicked => { root.open(); }
                 }
+            }
+            Star {
+                y: (parent.height - self.height) / 2;
+                on: root.group.favourite;
+                accessible-name: @tr("Favori : {}", root.group.name);
+                toggled(on) => { Home.favourite(root.group.id, on); }
             }
             Switch {
                 y: (parent.height - self.height) / 2;

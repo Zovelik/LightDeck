@@ -14,8 +14,13 @@ pub struct Config {
     pub language: String,
     /// Colours of the window: `auto` (the system's), `dark` or `light`.
     pub theme: String,
-    /// The favourite scenes (their ids on the bridge), shown first in their room.
+    /// The favourite scenes, rooms and zones (their ids on the bridge): scenes first in
+    /// their room, and all of them in the tray menu.
     pub favourites: Vec<String>,
+    /// Start at login, in the background.
+    pub autostart: bool,
+    /// Look for a newer version on GitHub at start (LightDeck's only internet call).
+    pub updates: bool,
 }
 
 impl Default for Config {
@@ -24,6 +29,8 @@ impl Default for Config {
             language: "auto".into(),
             theme: "auto".into(),
             favourites: Vec::new(),
+            autostart: false,
+            updates: true,
         }
     }
 }
@@ -85,6 +92,8 @@ mod tests {
             language: "en".into(),
             theme: "light".into(),
             favourites: vec!["a".into(), "b".into()],
+            autostart: true,
+            updates: false,
         };
         let text = toml::to_string_pretty(&c).unwrap();
         assert_eq!(Config::parse(&text), c);

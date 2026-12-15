@@ -18,9 +18,16 @@ discovery = { path = "../crates/discovery" }
 store = { path = "../crates/store" }
 tokio = { workspace = true }
 futures-util = { workspace = true }
+# The update check (GitHub, the only call to the internet) and its download's SHA-256.
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "http2", "json"] }
+rustls = { workspace = true }
+webpki-roots = "1"
+sha2 = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.62", features = ["Win32_Globalization"] }
+windows = { version = "0.62", features = ["Win32_Globalization", "Win32_Security", "Win32_System_Registry"] }
+# The icon in the notification area, with its menu.
+tray-icon = "0.21"
 
 [dev-dependencies]
 # Drives the real window in tests: pointer, clicks.

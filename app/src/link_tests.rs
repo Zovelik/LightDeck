@@ -783,3 +783,119 @@ fn serial_numbers_are_checked() {
     assert_eq!(serials("abcdeg"), None);
     assert_eq!(serials(&"abc123 ".repeat(11)), None);
 }
+
+#[tokio::test]
+async fn automations_are_switched_set_created_renamed_and_deleted() {
+    use hue::automation::Template;
+    let (fake, _setup, mut link) = connected("automations").await;
+    let v = link
+        .until("the automations", |v| v.home.automations.len() == 7)
+        .await;
+    let auto = |v: &View, name: &str| {
+        v.home
+            .automations
+            .iter()
+            .find(|a| a.name == name)
+            .cloned()
+            .unwrap_or_else(|| panic!("no automation {name}"))
+    };
+    let wake = auto(&v, "Weekday wake up");
+    assert_eq!(wake.template, Some(Template::WakeUp));
+    assert_eq!((wake.form.hour, wake.form.minute), (7, 0));
+    assert_eq!(wake.rooms, vec!["Living room".to_owned()]);
+    let old = auto(&v, "Old daylight");
+    assert_eq!(old.template, None, "natural light: read-only");
+    assert_eq!(old.status, "errored");
+    assert_eq!(old.last_error, "no group found");
+    assert_eq!(
+        v.home.templates.len(),
+        4,
+        "the templates with an editor that creates"
+    );
+
+    // Off: shown at once, the bridge confirms.
+    link.handle.send(Cmd::Enable(wake.id.clone(), false));
+    link.until("disabled", |v| {
+        let a = auto(v, "Weekday wake up");
+        !a.enabled && a.status == "disabled" && !a.pending
+    })
+    .await;
+    assert_eq!(fake.resource(&wake.id).unwrap()["enabled"], false);
+
+    // A new time and another room: only those change; the rest of the settings stay.
+    let kitchen = room(&v, "Kitchen").id.clone();
+    let mut form = wake.form.clone();
+    form.hour = 6;
+    form.minute = 45;
+    form.rooms = vec![(kitchen.clone(), "room".into())];
+    link.handle.send(Cmd::Configure(wake.id.clone(), form));
+    link.until("set", |v| {
+        let a = auto(v, "Weekday wake up");
+        a.form.hour == 6 && a.rooms == vec!["Kitchen".to_owned()] && !a.pending
+    })
+    .await;
+    let config = &fake.resource(&wake.id).unwrap()["configuration"];
+    assert_eq!(config["when"]["time_point"]["time"]["minute"], 45);
+    assert_eq!(config["style"], "sunrise", "kept");
+    assert_eq!(config["where"][0]["group"]["rid"], kitchen.as_str());
+
+    // No room: refused before anything is sent.
+    let mut empty = auto(&link.rx.borrow(), "Weekday wake up").form;
+    empty.rooms.clear();
+    link.handle.send(Cmd::Configure(wake.id.clone(), empty));
+    link.until("the notice", |v| v.notice == Notice::Invalid)
+        .await;
+    assert_eq!(
+        fake.resource(&wake.id).unwrap()["configuration"]["where"][0]["group"]["rid"],
+        kitchen.as_str()
+    );
+
+    // A new timer.
+    let timer = v
+        .home
+        .templates
+        .iter()
+        .find(|t| t.template == Template::Timer)
+        .unwrap()
+        .script
+        .clone();
+    let form = hue::automation::Form {
+        minutes: 20,
+        rooms: vec![(kitchen.clone(), "room".into())],
+        end_off: true,
+        ..Default::default()
+    };
+    link.handle.send(Cmd::NewAutomation {
+        script: timer,
+        name: "  Tea  ".into(),
+        form,
+    });
+    let v = link
+        .until("the new timer", |v| {
+            v.home
+                .automations
+                .iter()
+                .any(|a| a.name == "Tea" && !a.pending)
+        })
+        .await;
+    let tea = auto(&v, "Tea");
+    assert_eq!(tea.template, Some(Template::Timer));
+    assert_eq!(tea.form.minutes, 20);
+    let config = &fake.resource(&tea.id).unwrap()["configuration"];
+    assert_eq!(config["duration"]["seconds"], 1200);
+    assert_eq!(config["end_state"], "turn_off");
+
+    // Renamed, then deleted.
+    link.handle.send(Cmd::Rename {
+        id: tea.id.clone(),
+        name: "Green tea".into(),
+    });
+    link.until("renamed", |v| {
+        v.home.automations.iter().any(|a| a.name == "Green tea")
+    })
+    .await;
+    link.handle.send(Cmd::Delete(tea.id.clone()));
+    link.until("deleted", |v| v.home.automation(&tea.id).is_none())
+        .await;
+    gone(&fake, &tea.id).await;
+}

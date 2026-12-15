@@ -526,6 +526,32 @@ async fn change(
             }
             // The lamp blinks; nothing to keep.
             "device" if body.get("identify").is_some() => {}
+            // An automation: its configuration replaced whole; enabled, it runs.
+            "behavior_instance" => {
+                let r = &mut m.resources[pos];
+                if let Some(c) = body.get("configuration") {
+                    r["configuration"] = c.clone();
+                }
+                if let Some(name) = body.pointer("/metadata/name") {
+                    r["metadata"]["name"] = name.clone();
+                }
+                if let Some(on) = body.get("enabled").and_then(Value::as_bool) {
+                    r["enabled"] = json!(on);
+                    r["status"] = json!(if on { "running" } else { "disabled" });
+                    r["last_error"] = json!("");
+                }
+                let mut changed = json!({"id": id, "type": "behavior_instance"});
+                for k in [
+                    "configuration",
+                    "metadata",
+                    "enabled",
+                    "status",
+                    "last_error",
+                ] {
+                    changed[k] = r[k].clone();
+                }
+                events.push(changed);
+            }
             "zigbee_device_discovery"
                 if body.pointer("/action/action_type") == Some(&json!("search")) =>
             {
@@ -542,7 +568,9 @@ async fn change(
             }
         }
         // An action (recall, identify) changes no field of its own.
-        let recall = body.get("recall").is_some() || body.get("identify").is_some();
+        let recall = body.get("recall").is_some()
+            || body.get("identify").is_some()
+            || rtype == "behavior_instance";
         if rtype != "light" && !recall {
             let mut own = body.clone();
             own["id"] = json!(id);
@@ -618,6 +646,12 @@ async fn create(
         let id = m.ids.fresh();
         r["id"] = json!(id);
         r["type"] = json!(rtype);
+        if rtype == "behavior_instance" {
+            let on = r["enabled"].as_bool().unwrap_or(false);
+            r["enabled"] = json!(on);
+            r["status"] = json!(if on { "running" } else { "disabled" });
+            r["last_error"] = json!("");
+        }
         let mut added = Vec::new();
         // A room or zone comes with the grouped_light that commands its lights.
         if matches!(rtype.as_str(), "room" | "zone") {

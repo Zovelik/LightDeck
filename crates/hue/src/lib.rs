@@ -7,6 +7,7 @@
 //! - [`Commander`] sends commands at the pace the bridge accepts;
 //! - [`color`] converts screen colours to the bridge's and keeps them in a light's gamut.
 
+pub mod automation;
 pub mod client;
 pub mod color;
 pub mod commander;
