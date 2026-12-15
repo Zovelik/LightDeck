@@ -8,6 +8,7 @@ each under its own license. Rust crates and their licenses are listed by
 | Component | Use | License |
 |---|---|---|
 | [Slint](https://slint.dev) | user interface | Slint Royalty-free License 2.0 |
+| Hue bridge certificate authorities ("root-bridge", "Hue Root CA 01") | checking a bridge's certificate (`crates/hue/certs/hue-roots.pem`) | public certificates published by Signify for developers of the Hue local API |
 | [Inter](https://github.com/rsms/inter) | interface font (`app/ui/fonts/`) | SIL Open Font License 1.1, Copyright (c) 2016 The Inter Project Authors (`app/ui/fonts/OFL-Inter.txt`) |
 
 Philips and Hue are trademarks of Signify. LightDeck is an independent project, not

@@ -25,6 +25,11 @@ jobs:
       - name: Linux build packages
         if: runner.os == 'Linux'
         run: |
+          # The runner's Microsoft package source may refuse requests (403), which
+          # fails apt-get update; nothing here comes from it.
+          for f in $(grep -l packages.microsoft.com /etc/apt/sources.list.d/* 2>/dev/null || true); do
+            sudo rm -f "$f"
+          done
           sudo apt-get update
           sudo apt-get install -y libxkbcommon-dev libfontconfig1-dev libfreetype-dev \
             libwayland-dev libx11-xcb-dev \

@@ -12,7 +12,8 @@ Philips and Hue are trademarks of Signify.
 ## Status
 
 In development: the window, its pages, the settings (theme, language) and the
-release chain are in place; the Hue client comes next. See
+release chain are in place, with the Hue client (`crates/hue`), a simulated bridge
+and a command-line tool to try them; the pages come next. See
 [`docs/PLAN.md`](docs/PLAN.md) for the milestones and `CHANGELOG.md`.
 
 ## Install
@@ -46,6 +47,14 @@ From the assets of a [release](../../releases):
   extensions, see the script) writes the .msi and the .zip in `dist\`.
 - Linux packages: `sh packaging/linux/build.sh` writes the AppImage and the archive
   in `dist/`.
+- Without a bridge: `cargo run -p fake-bridge` serves a simulated one on
+  `127.0.0.1:8443` (Enter presses its link button; `--signed` writes a test
+  authority to `fake-bridge-ca.pem`).
+- From a terminal: `cargo run -p huectl -- --help`. `huectl probe <address>`, then
+  `huectl -b <address> pair` (press the link button) prints an application key;
+  with `HUE_BRIDGE` and `HUE_KEY` set, `list`, `light`, `scene`, `search` and
+  `events` act on the bridge. A bridge whose certificate is self-signed is accepted
+  only with `--pin <fingerprint>`, as `probe` shows it.
 - The icon: edit `assets/icon/icon.svg` (`icon-small.svg` below 32 px), then
   `cargo run -p icon`.
 - Texts: the interface is written in French; `app/translations/en/LC_MESSAGES/lightdeck.po`
@@ -69,6 +78,9 @@ From the assets of a [release](../../releases):
 |---|---|
 | `app` | desktop application (Slint): window, pages, theme, settings |
 | `app/translations` | the interface's texts in other languages than French (gettext `.po`) |
+| `crates/hue` | client of the bridge's local API (CLIP v2): certificate checks, pairing, resources, commands at the bridge's pace, events |
+| `tools/fake-bridge` | a simulated bridge (HTTPS, CLIP v2, event stream, virtual link button) for the tests and for development |
+| `tools/huectl` | command-line client built on `crates/hue` |
 | `tools/icon` | renders the icon (`assets/icon/*.svg`) to PNG and .ico |
 | `assets/icon` | the icon: SVG sources and their renderings |
 | `packaging` | Windows installer (WiX), Linux AppImage and archive, Arch PKGBUILD |

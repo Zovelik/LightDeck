@@ -10,3 +10,10 @@
   language; both applied at once and kept in `config.toml`.
 - The icon, the Windows installer (.msi) and portable .zip, the Linux AppImage and
   archive, the Arch PKGBUILD, and the `ci` and `release` workflows.
+- The client of the bridge's local API (CLIP v2): the bridge's certificate checked
+  against Signify's authorities for its id, or pinned by its fingerprint when it is
+  self-signed; pairing with the link button; rooms, zones, lights, scenes and
+  automations kept up to date by the event stream; commands sent at the pace the
+  bridge accepts; search for new lights.
+- `huectl`, a command-line client, and `fake-bridge`, a simulated bridge for tests
+  and development.

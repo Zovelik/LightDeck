@@ -1,0 +1,24 @@
+[package]
+name = "hue"
+description = "Client of the Philips Hue bridge's local API (CLIP v2): verified HTTPS, pairing, resources, commands and the event stream"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+thiserror = { workspace = true }
+tokio = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+rustls = { workspace = true }
+# HTTP/1.1 and HTTP/2 over the rustls configuration built here (no platform verifier).
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "http2", "json"] }
+# Path validation up to the bridge CAs, and the certificate's common name.
+webpki = { package = "rustls-webpki", version = "0.103", default-features = false, features = ["std", "ring"] }
+x509-parser = "0.18"
+
+
+[dev-dependencies]
+fake-bridge = { path = "../../tools/fake-bridge" }

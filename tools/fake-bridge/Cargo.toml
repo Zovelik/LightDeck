@@ -1,0 +1,19 @@
+[package]
+name = "fake-bridge"
+description = "A simulated Hue bridge on the local network (HTTPS, CLIP v2, event stream, virtual link button), for tests and development"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+anyhow = { workspace = true }
+tokio = { workspace = true }
+clap = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+futures-util = { workspace = true }
+rustls = { workspace = true }
+axum = "0.8"
+axum-server = { version = "0.9", features = ["tls-rustls-no-provider"] }
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "ring"] }
