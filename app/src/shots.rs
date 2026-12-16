@@ -1,5 +1,5 @@
 //! Screenshots of the window, drawn by Slint's software renderer without a screen, for
-//! the self-check of docs/UI-GUIDELINES.md: every screen of the lights at three window
+//! the self-check of docs/UI-GUIDELINES.md (and the website): every screen at three window
 //! sizes, dark and light, French and English, from the simulated bridge's installation.
 //!
 //! Not part of the normal tests (it takes the whole process's Slint platform):
@@ -17,7 +17,7 @@ use slint::{ComponentHandle, PhysicalSize, Rgb8Pixel};
 
 use crate::config::Config;
 use crate::home::{self, Intents};
-use crate::link::{Status, View};
+use crate::link::{Candidate, Row, Status, Step, View};
 use crate::{AppWindow, Home};
 
 struct Shots(Rc<MinimalSoftwareWindow>);
@@ -152,6 +152,51 @@ fn shots() {
         automation("Weekday wake up"),
         automation("Living room daylight"),
     );
+    // The bridges: two added; the assistant finding them, then waiting for the link
+    // button of the second one.
+    let row = |id: &str, name: &str, address: &str, active: bool| Row {
+        id: id.into(),
+        name: name.into(),
+        address: address.into(),
+        active,
+    };
+    let mut bridges = view.clone();
+    bridges.bridges = vec![
+        row("001788fffe00c0de", "Hue Bridge", "192.168.1.20", true),
+        row("001788fffe00beef", "Garden house", "192.168.1.31", false),
+    ];
+    let mut search = bridges.clone();
+    search.bridges.truncate(1);
+    search.adding = true;
+    search.step = Step::Search;
+    search.found = vec![
+        Candidate {
+            id: "001788fffe00c0de".into(),
+            name: "Hue Bridge".into(),
+            model: "BSB002".into(),
+            address: "192.168.1.20".into(),
+            signed: true,
+            known: true,
+        },
+        Candidate {
+            id: "001788fffe00beef".into(),
+            name: "Garden house".into(),
+            model: "BSB002".into(),
+            address: "192.168.1.31".into(),
+            signed: true,
+            known: false,
+        },
+    ];
+    let mut press = search.clone();
+    press.step = Step::Press;
+    press.candidate = "Garden house".into();
+    press.seconds_left = 24;
+    let bridge_views = [
+        ("bridges", bridges),
+        ("add-search", search),
+        ("add-press", press),
+    ];
+
     let (handle, _sent) = crate::link::recorder();
     crate::wire(&ui, handle);
     ui.show().unwrap();
@@ -208,8 +253,23 @@ fn shots() {
                     save(&file, w, h, &px);
                     n += 1;
                 }
+                // The settings page with the bridges' views; the last screen above
+                // left it open.
+                for (name, v) in &bridge_views {
+                    crate::show(&ui, v);
+                    slint::platform::update_timers_and_animations();
+                    let mut px = vec![Rgb8Pixel::default(); (w * h) as usize];
+                    window.request_redraw();
+                    window.draw_if_needed(|r| {
+                        r.render(&mut px, w as usize);
+                    });
+                    let file = dir.join(format!("{name}-{w}x{h}-{theme_name}-{lang_name}.bmp"));
+                    save(&file, w, h, &px);
+                    n += 1;
+                }
+                crate::show(&ui, &view);
             }
         }
     }
-    assert_eq!(n, 144);
+    assert_eq!(n, 180);
 }
