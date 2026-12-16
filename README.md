@@ -4,7 +4,7 @@ A native desktop controller for Philips Hue lights, for Windows and Linux. It ta
 to the Hue Bridge on the local network only (CLIP API v2): no Philips account, no
 cloud.
 
-Rust, with a [Slint](https://slint.dev) user interface.
+Rust, with a [Slint](https://slint.dev) user interface. Website: <https://zovelik.github.io/LightDeck/>.
 
 LightDeck is an independent project, not affiliated with or endorsed by Signify.
 Philips and Hue are trademarks of Signify.
@@ -123,6 +123,7 @@ From the assets of a [release](../../releases):
 | `assets/icon` | the icon: SVG sources and their renderings |
 | `packaging` | Windows installer (WiX), Linux AppImage and archive, Arch PKGBUILD |
 | `docs` | the plan, the interface rules, the release notes |
+| `site` | the website, published to GitHub Pages by the `pages` workflow; its screenshots come from `target/shots/` (1280x860, WebP) |
 
 ## License
 
